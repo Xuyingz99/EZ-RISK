@@ -463,19 +463,21 @@ def core_data_update_modal():
             if st.button("☁️ 确认并云端同步", use_container_width=True):
                 with st.spinner("校验并同步中..."):
                     try:
-                        df_total = pd.read_excel(new_mapping_file, sheet_name='总')
-                        df_internal = pd.read_excel(new_mapping_file, sheet_name='内部')
+                        import io
+                        content_bytes = new_mapping_file.getvalue()
+                        df_total = pd.read_excel(io.BytesIO(content_bytes), sheet_name='总')
+                        df_internal = pd.read_excel(io.BytesIO(content_bytes), sheet_name='内部')
                         if '客户名称' not in df_total.columns or '客户所属集团' not in df_total.columns:
                             st.error("❌ 拦截：【总】表缺少关键列！")
                         elif '客户名称' not in df_internal.columns or '所属专业化公司' not in df_internal.columns:
                             st.error("❌ 拦截：【内部】表缺少关键列！")
                         else:
-                            new_mapping_file.seek(0)
-                            content_bytes = new_mapping_file.read()
-
                             file_path = "客户关系清单.xlsx"
                             local_mapping_path = Path(__file__).parent / file_path
-                            local_mapping_path.write_bytes(content_bytes)
+                            try:
+                                local_mapping_path.write_bytes(content_bytes)
+                            except Exception:
+                                pass
                             _fetch_existing_mapping.clear()
 
                             gh_token = _safe_get_secret("GITHUB_TOKEN") or _safe_get_secret("GH_TOKEN")
@@ -490,20 +492,45 @@ def core_data_update_modal():
                                     '`GITHUB_TOKEN = "ghp_你的GitHub个人访问令牌"`'
                                 )
                             else:
-                                from github import Github
+                                from github import Github, GithubException
                                 g = Github(gh_token)
                                 repo = g.get_repo(target_repo)
+                                existing_contents = None
                                 try:
-                                    contents = repo.get_contents(file_path)
-                                    repo.update_file(contents.path, "Admin: 网页端在线热更新客户关系清单", content_bytes, contents.sha)
-                                except Exception:
-                                    repo.create_file(file_path, "Admin: 网页端创建客户关系清单", content_bytes)
+                                    existing_contents = repo.get_contents(file_path, ref="main")
+                                except GithubException as ge:
+                                    if ge.status != 404:
+                                        raise
 
-                                _fetch_existing_mapping.clear()
-                                st.success("🎉 云端更新成功！网页即将自动刷新。")
-                                import time
-                                time.sleep(2)
-                                st.rerun()
+                                if existing_contents is not None and existing_contents.decoded_content == content_bytes:
+                                    st.info(
+                                        "ℹ️ 上传的文件与 GitHub 云端现有《客户关系清单.xlsx》内容完全一致（字节无变化，"
+                                        "GitHub 文件列表不会刷新修改时间）。如需测试热更新，请修改表格内任意内容保存后再上传。"
+                                    )
+                                else:
+                                    if existing_contents is not None:
+                                        res = repo.update_file(
+                                            existing_contents.path,
+                                            "Admin: 网页端在线热更新客户关系清单",
+                                            content_bytes,
+                                            existing_contents.sha,
+                                            branch="main",
+                                        )
+                                    else:
+                                        res = repo.create_file(
+                                            file_path,
+                                            "Admin: 网页端创建客户关系清单",
+                                            content_bytes,
+                                            branch="main",
+                                        )
+
+                                    commit_sha = res["commit"].sha[:7] if isinstance(res, dict) and "commit" in res else ""
+                                    _fetch_existing_mapping.clear()
+                                    sha_tip = f"（Commit: `{commit_sha}`）" if commit_sha else ""
+                                    st.success(f"🎉 云端热更新成功{sha_tip}！网页即将自动刷新。")
+                                    import time
+                                    time.sleep(2)
+                                    st.rerun()
                     except Exception as e:
                         st.error(f"❌ 更新失败: {str(e)}")
     elif pwd != "":
@@ -511,57 +538,67 @@ def core_data_update_modal():
 
 
 # ==========================================
-# 动森风格弹窗：终端使用统计（独立一级弹窗）
+# 动森风格弹窗：终端使用统计（独立一级弹窗，需通行证解锁）
 # ==========================================
 @st.dialog("📊 终端使用统计")
 def usage_stats_modal():
     card_bg = st.session_state.get("card_bg", "#FFFFFF")
     card_border = st.session_state.get("card_border", "#c4b89e")
 
-    total_visits, usage_stats, _ = get_dashboard_stats(list(MODULE_LABELS.keys()))
-    total_usage = sum(usage_stats.values())
-    max_module_count = max(usage_stats.values()) if total_usage > 0 else 1
+    pwd = st.text_input("StatsAdmin", type="password", placeholder="请输入通行证以查看终端统计...", label_visibility="collapsed")
 
-    rows_html = ""
-    for k, label in MODULE_LABELS.items():
-        cnt = usage_stats.get(k, 0)
-        bar_pct = int(round(cnt / max_module_count * 100)) if cnt > 0 else 0
-        rows_html += (
-            f'<div style="background:rgba(255,255,255,0.75);padding:9px 12px;border-radius:12px;'
-            f'border:1.5px solid {card_border};margin-bottom:8px;">'
-            f'<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.88rem;color:#604F43;">'
-            f'<span style="font-weight:700;">{label}</span>'
-            f'<span style="font-weight:800;color:var(--ac-green-dark);background:var(--ac-info-bg);'
-            f'padding:2px 10px;border-radius:999px;border:1px solid {card_border};">{cnt} 次</span>'
+    if pwd == "xuyingzhe":
+        st.success("✅ 身份验证通过")
+
+        total_visits, usage_stats, _ = get_dashboard_stats(list(MODULE_LABELS.keys()))
+        total_usage = sum(usage_stats.values())
+        max_module_count = max(usage_stats.values()) if total_usage > 0 else 1
+
+        rows_html = ""
+        for k, label in MODULE_LABELS.items():
+            cnt = usage_stats.get(k, 0)
+            bar_pct = int(round(cnt / max_module_count * 100)) if cnt > 0 else 0
+            rows_html += (
+                f'<div style="background:rgba(255,255,255,0.75);padding:9px 12px;border-radius:12px;'
+                f'border:1.5px solid {card_border};margin-bottom:8px;">'
+                f'<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.88rem;color:#604F43;">'
+                f'<span style="font-weight:700;">{label}</span>'
+                f'<span style="font-weight:800;color:var(--ac-green-dark);background:var(--ac-info-bg);'
+                f'padding:2px 10px;border-radius:999px;border:1px solid {card_border};">{cnt} 次</span>'
+                f'</div>'
+                f'<div style="height:6px;background:rgba(196,184,158,0.28);border-radius:999px;margin-top:6px;overflow:hidden;">'
+                f'<div style="width:{bar_pct}%;height:100%;background:var(--ac-green);border-radius:999px;"></div>'
+                f'</div>'
+                f'</div>'
+            )
+
+        st.markdown(
+            f'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px;">'
+            f'<div style="background:{card_bg};padding:14px 16px;border-radius:20px;border:2.5px solid {card_border};'
+            f'text-align:center;box-shadow:0 4px 10px rgba(107,92,67,0.08);">'
+            f'<div style="font-size:0.82rem;font-weight:700;color:#725d42;margin-bottom:4px;">👣 累计访客浏览</div>'
+            f'<div style="font-size:1.65rem;font-weight:900;color:var(--ac-green);line-height:1.2;">{total_visits}'
+            f'<span style="font-size:0.82rem;font-weight:700;color:#725d42;margin-left:4px;">人次</span></div>'
             f'</div>'
-            f'<div style="height:6px;background:rgba(196,184,158,0.28);border-radius:999px;margin-top:6px;overflow:hidden;">'
-            f'<div style="width:{bar_pct}%;height:100%;background:var(--ac-green);border-radius:999px;"></div>'
+            f'<div style="background:{card_bg};padding:14px 16px;border-radius:20px;border:2.5px solid {card_border};'
+            f'text-align:center;box-shadow:0 4px 10px rgba(107,92,67,0.08);">'
+            f'<div style="font-size:0.82rem;font-weight:700;color:#725d42;margin-bottom:4px;">⚡ 累计业务处理</div>'
+            f'<div style="font-size:1.65rem;font-weight:900;color:var(--ac-green);line-height:1.2;">{total_usage}'
+            f'<span style="font-size:0.82rem;font-weight:700;color:#725d42;margin-left:4px;">次</span></div>'
             f'</div>'
             f'</div>'
+            f'<div style="background:{card_bg};padding:14px 16px 8px 16px;border-radius:22px;border:2.5px solid {card_border};'
+            f'box-shadow:0 4px 10px rgba(107,92,67,0.08);">'
+            f'<div style="font-size:0.88rem;font-weight:800;color:#725d42;margin-bottom:10px;">📂 各风控模块调用明细</div>'
+            f'{rows_html}'
+            f'</div>'
+            f'<div style="text-align:right;font-size:0.76rem;color:#8c7a65;margin-top:8px;padding-right:4px;">'
+            f'自2026年12月17日起'
+            f'</div>',
+            unsafe_allow_html=True,
         )
-
-    st.markdown(
-        f'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px;">'
-        f'<div style="background:{card_bg};padding:14px 16px;border-radius:20px;border:2.5px solid {card_border};'
-        f'text-align:center;box-shadow:0 4px 10px rgba(107,92,67,0.08);">'
-        f'<div style="font-size:0.82rem;font-weight:700;color:#725d42;margin-bottom:4px;">👣 累计访客浏览</div>'
-        f'<div style="font-size:1.65rem;font-weight:900;color:var(--ac-green);line-height:1.2;">{total_visits}'
-        f'<span style="font-size:0.82rem;font-weight:700;color:#725d42;margin-left:4px;">人次</span></div>'
-        f'</div>'
-        f'<div style="background:{card_bg};padding:14px 16px;border-radius:20px;border:2.5px solid {card_border};'
-        f'text-align:center;box-shadow:0 4px 10px rgba(107,92,67,0.08);">'
-        f'<div style="font-size:0.82rem;font-weight:700;color:#725d42;margin-bottom:4px;">⚡ 累计业务处理</div>'
-        f'<div style="font-size:1.65rem;font-weight:900;color:var(--ac-green);line-height:1.2;">{total_usage}'
-        f'<span style="font-size:0.82rem;font-weight:700;color:#725d42;margin-left:4px;">次</span></div>'
-        f'</div>'
-        f'</div>'
-        f'<div style="background:{card_bg};padding:14px 16px 8px 16px;border-radius:22px;border:2.5px solid {card_border};'
-        f'box-shadow:0 4px 10px rgba(107,92,67,0.08);">'
-        f'<div style="font-size:0.88rem;font-weight:800;color:#725d42;margin-bottom:10px;">📂 各风控模块调用明细</div>'
-        f'{rows_html}'
-        f'</div>',
-        unsafe_allow_html=True,
-    )
+    elif pwd != "":
+        st.error("❌ 密码错误")
 
 # ==========================================
 # 动森风格弹窗：网页说明
