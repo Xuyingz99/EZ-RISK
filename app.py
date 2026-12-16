@@ -879,9 +879,9 @@ def _classify_init_margin_files(files):
 
 
 def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
-    """挂载零侵入冬日结冰与飘雪引擎（父窗口原生作用域执行，彻底避免 iframe 卸载导致定时器失效）"""
+    """挂载零侵入冬日轻霜与飘雪引擎（10s 待机触发 / 四角非对称冰晶 / 父窗口原生作用域执行）"""
     mode_map = {
-        "自动待机(5s)": "auto",
+        "自动待机(10s)": "auto",
         "常驻飘雪": "always",
         "关闭": "off",
     }
@@ -899,31 +899,57 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
             const NEXT_CFG = {{
                 mode: "{mode}",
                 theme: "{theme_tone}",
-                idleMs: 5000
+                idleMs: 10000
             }};
 
-            // 将引擎脚本直接注入父窗口 head 原生执行，防止 Streamlit rerun 销毁子 iframe 时冻结定时器与 rAF
-            if (!parentWin.__EZRISK_SNOW_ENGINE_LOADED__) {{
+            // 若存在旧版引擎实例，先安全销毁再挂载新版 V3
+            if (parentWin.__EZRISK_SNOW_VERSION__ !== 3) {{
+                if (parentWin.__EZRISK_SNOW__ && typeof parentWin.__EZRISK_SNOW__.destroy === "function") {{
+                    parentWin.__EZRISK_SNOW__.destroy();
+                }}
+                const oldScript = parentDoc.getElementById("ezrisk-snow-engine-script");
+                if (oldScript) oldScript.remove();
+
                 const engineScript = parentDoc.createElement("script");
                 engineScript.id = "ezrisk-snow-engine-script";
                 engineScript.textContent = `
                 (function() {{
                     const win = window;
                     const doc = document;
-                    win.__EZRISK_SNOW_ENGINE_LOADED__ = true;
+                    win.__EZRISK_SNOW_VERSION__ = 3;
 
                     const FROST_ID = "ezrisk-snow-vignette";
                     const CANVAS_ID = "ezrisk-snow-canvas";
+                    const svgShadow = "filter:drop-shadow(0 0 4px rgba(100,172,220,0.42));";
 
-                    // 四角冰晶霜花 SVG 装饰（双色描边，在暖米色海岛与浅蓝海滩底色上均清晰可见）
-                    const cornerSvg = '<svg viewBox="0 0 180 180" width="180" height="180" xmlns="http://www.w3.org/2000/svg" style="opacity:0.88;filter:drop-shadow(0 0 6px rgba(92,168,218,0.65));">'
-                        + '<g stroke="rgba(255,255,255,0.95)" stroke-width="2.2" stroke-linecap="round" fill="none">'
-                        + '<path d="M2,2 L125,22 M32,7 L58,34 M68,13 L96,42 M2,2 L22,125 M7,32 L34,58 M13,68 L42,96"/>'
-                        + '<path d="M2,2 L92,92 M28,28 L56,18 M28,28 L18,56 M55,55 L82,46 M55,55 L46,82"/>'
-                        + '<path d="M4,4 L145,52 M48,20 L74,8 M88,34 L112,20 M4,4 L52,145 M20,48 L8,74 M34,88 L20,112" stroke="rgba(165,218,248,0.85)" stroke-width="1.5"/>'
-                        + '<circle cx="92" cy="92" r="2.8" fill="rgba(255,255,255,0.95)"/>'
-                        + '<circle cx="125" cy="22" r="2.4" fill="rgba(210,240,255,0.95)"/>'
-                        + '<circle cx="22" cy="125" r="2.4" fill="rgba(210,240,255,0.95)"/>'
+                    // 四角独立非对称冰晶几何构图（尺寸错落、疏密有致，拒绝呆板镜像）
+                    const svgTL = '<svg viewBox="0 0 136 102" width="136" height="102" xmlns="http://www.w3.org/2000/svg" style="opacity:0.58;' + svgShadow + '">'
+                        + '<g stroke="rgba(255,255,255,0.92)" stroke-width="1.6" stroke-linecap="round" fill="none">'
+                        + '<path d="M2,3 L112,16 M28,6 L49,24 M64,11 L82,27 M2,3 L14,76 M6,26 L24,42"/>'
+                        + '<path d="M3,3 L58,46 M24,20 L42,13 M24,20 L17,36" stroke="rgba(175,222,248,0.82)" stroke-width="1.25"/>'
+                        + '<circle cx="58" cy="46" r="1.9" fill="rgba(255,255,255,0.9)"/>'
+                        + '<circle cx="112" cy="16" r="1.6" fill="rgba(220,244,255,0.88)"/>'
+                        + '</g></svg>';
+
+                    const svgTR = '<svg viewBox="0 0 106 124" width="106" height="124" xmlns="http://www.w3.org/2000/svg" style="opacity:0.50;' + svgShadow + '">'
+                        + '<g stroke="rgba(255,255,255,0.9)" stroke-width="1.5" stroke-linecap="round" fill="none">'
+                        + '<path d="M103,3 L34,14 M76,7 L60,22 M103,3 L91,106 M98,38 L80,56 M94,72 L79,88"/>'
+                        + '<path d="M80,24 L64,40 M72,22 L72,42 M63,32 L81,32" stroke="rgba(182,226,250,0.85)" stroke-width="1.2"/>'
+                        + '<circle cx="34" cy="14" r="1.6" fill="rgba(225,245,255,0.88)"/>'
+                        + '</g></svg>';
+
+                    const svgBL = '<svg viewBox="0 0 94 86" width="94" height="86" xmlns="http://www.w3.org/2000/svg" style="opacity:0.46;' + svgShadow + '">'
+                        + '<g stroke="rgba(255,255,255,0.88)" stroke-width="1.45" stroke-linecap="round" fill="none">'
+                        + '<path d="M2,84 Q24,56 54,48 M18,67 L14,49 M33,57 L46,66"/>'
+                        + '<path d="M2,84 L74,76 M36,80 L52,69" stroke="rgba(176,222,248,0.78)" stroke-width="1.2"/>'
+                        + '</g></svg>';
+
+                    const svgBR = '<svg viewBox="0 0 124 96" width="124" height="96" xmlns="http://www.w3.org/2000/svg" style="opacity:0.54;' + svgShadow + '">'
+                        + '<g stroke="rgba(255,255,255,0.9)" stroke-width="1.55" stroke-linecap="round" fill="none">'
+                        + '<path d="M122,93 L24,81 M86,89 L66,73 M52,84 L38,72 M122,93 L111,26 M117,62 L101,47"/>'
+                        + '<path d="M121,92 L74,54 M96,72 L99,56" stroke="rgba(175,222,248,0.8)" stroke-width="1.2"/>'
+                        + '<circle cx="74" cy="54" r="1.8" fill="rgba(255,255,255,0.88)"/>'
+                        + '<circle cx="92" cy="36" r="1.4" fill="rgba(220,244,255,0.8)"/>'
                         + '</g></svg>';
 
                     let frost = doc.getElementById(FROST_ID);
@@ -938,18 +964,15 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
                             pointerEvents: "none",
                             zIndex: "9989",
                             opacity: "0",
-                            transition: "opacity 0.9s ease"
+                            transition: "opacity 1.0s ease"
                         }});
                         doc.body.appendChild(frost);
                     }}
-                    if (!frost.dataset.frostV2) {{
-                        frost.dataset.frostV2 = "1";
-                        frost.innerHTML =
-                            '<div style="position:absolute;top:0;left:0;">' + cornerSvg + '</div>'
-                            + '<div style="position:absolute;top:0;right:0;transform:scaleX(-1);">' + cornerSvg + '</div>'
-                            + '<div style="position:absolute;bottom:0;left:0;transform:scaleY(-1);">' + cornerSvg + '</div>'
-                            + '<div style="position:absolute;bottom:0;right:0;transform:scale(-1,-1);">' + cornerSvg + '</div>';
-                    }}
+                    frost.innerHTML =
+                        '<div style="position:absolute;top:0;left:0;">' + svgTL + '</div>'
+                        + '<div style="position:absolute;top:0;right:0;">' + svgTR + '</div>'
+                        + '<div style="position:absolute;bottom:0;left:0;">' + svgBL + '</div>'
+                        + '<div style="position:absolute;bottom:0;right:0;">' + svgBR + '</div>';
 
                     let canvas = doc.getElementById(CANVAS_ID);
                     if (!canvas) {{
@@ -963,7 +986,7 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
                             pointerEvents: "none",
                             zIndex: "9990",
                             opacity: "0",
-                            transition: "opacity 0.9s ease"
+                            transition: "opacity 1.0s ease"
                         }});
                         doc.body.appendChild(canvas);
                     }}
@@ -975,20 +998,20 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
                     let idleTimer = null;
                     let fadeOutTimer = null;
                     let active = false;
-                    let cfg = {{ mode: "auto", theme: "warm", idleMs: 5000 }};
+                    let cfg = {{ mode: "auto", theme: "warm", idleMs: 10000 }};
 
                     function applyFrostStyle() {{
-                        // 明显但通透的屏幕边缘冰封凝霜质感（内层高光白霜 + 外层冰川蓝冷雾暗角）
+                        // 收窄结冰边缘面积（中心 68% 完全清透）并调淡冰霜浓度，保持克制通透
                         if (cfg.theme === "warm") {{
                             frost.style.background =
-                                "radial-gradient(ellipse at center, transparent 44%, rgba(168, 218, 245, 0.22) 75%, rgba(98, 172, 222, 0.46) 100%)";
+                                "radial-gradient(ellipse at center, transparent 68%, rgba(176, 222, 246, 0.09) 86%, rgba(112, 182, 228, 0.23) 100%)";
                             frost.style.boxShadow =
-                                "inset 0 0 115px 30px rgba(118, 188, 232, 0.48), inset 0 0 38px 10px rgba(230, 247, 255, 0.85), inset 0 0 8px 2px rgba(255, 255, 255, 0.96)";
+                                "inset 0 0 54px 10px rgba(125, 192, 234, 0.23), inset 0 0 18px 3px rgba(236, 249, 255, 0.60)";
                         }} else {{
                             frost.style.background =
-                                "radial-gradient(ellipse at center, transparent 44%, rgba(155, 212, 245, 0.25) 75%, rgba(82, 160, 216, 0.50) 100%)";
+                                "radial-gradient(ellipse at center, transparent 68%, rgba(165, 216, 245, 0.11) 86%, rgba(96, 170, 222, 0.26) 100%)";
                             frost.style.boxShadow =
-                                "inset 0 0 120px 32px rgba(102, 178, 228, 0.52), inset 0 0 40px 10px rgba(235, 249, 255, 0.88), inset 0 0 8px 2px rgba(255, 255, 255, 0.98)";
+                                "inset 0 0 58px 11px rgba(110, 182, 230, 0.26), inset 0 0 20px 4px rgba(238, 250, 255, 0.65)";
                         }}
                     }}
 
@@ -1003,33 +1026,32 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
 
                     function createFlake(randomY) {{
                         const r = Math.random();
-                        // 三层景深：远景冰粒(38%) / 中景立体雪团(40%) / 近景六角冰晶雪花(22%)
                         const layer = r < 0.38 ? 0 : (r < 0.78 ? 1 : 2);
-                        const radius = layer === 0 ? (2.0 + Math.random() * 1.6)
-                                     : layer === 1 ? (3.5 + Math.random() * 2.4)
-                                     : (6.8 + Math.random() * 3.8);
+                        const radius = layer === 0 ? (1.9 + Math.random() * 1.5)
+                                     : layer === 1 ? (3.3 + Math.random() * 2.2)
+                                     : (6.5 + Math.random() * 3.4);
                         return {{
                             layer: layer,
                             x: Math.random() * width,
                             y: randomY ? Math.random() * height : -20,
                             r: radius,
-                            vy: layer === 0 ? (0.55 + Math.random() * 0.45)
-                              : layer === 1 ? (0.9 + Math.random() * 0.7)
-                              : (1.25 + Math.random() * 0.85),
-                            swayAmp: layer === 0 ? 0.3 : (layer === 1 ? 0.65 : 1.0),
-                            swayFreq: 0.01 + Math.random() * 0.014,
+                            vy: layer === 0 ? (0.52 + Math.random() * 0.42)
+                              : layer === 1 ? (0.88 + Math.random() * 0.65)
+                              : (1.2 + Math.random() * 0.8),
+                            swayAmp: layer === 0 ? 0.28 : (layer === 1 ? 0.62 : 0.95),
+                            swayFreq: 0.01 + Math.random() * 0.013,
                             phase: Math.random() * Math.PI * 2,
                             angle: Math.random() * Math.PI * 2,
-                            spin: (Math.random() - 0.5) * 0.02,
-                            alpha: layer === 0 ? (0.72 + Math.random() * 0.2)
-                                 : layer === 1 ? (0.85 + Math.random() * 0.14)
-                                 : (0.92 + Math.random() * 0.08)
+                            spin: (Math.random() - 0.5) * 0.018,
+                            alpha: layer === 0 ? (0.68 + Math.random() * 0.2)
+                                 : layer === 1 ? (0.82 + Math.random() * 0.14)
+                                 : (0.88 + Math.random() * 0.1)
                         }};
                     }}
 
                     function initFlakes() {{
                         flakes = [];
-                        for (let i = 0; i < 68; i++) {{
+                        for (let i = 0; i < 62; i++) {{
                             flakes.push(createFlake(true));
                         }}
                     }}
@@ -1060,29 +1082,26 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
                         ctx.save();
                         ctx.translate(x, y);
                         ctx.rotate(angle);
-                        // 外层冰川蓝描边打底（确保在海岛暖米白与纯白卡片上都有高对比度立体轮廓）
                         ctx.beginPath();
                         buildCrystalPath(radius);
-                        ctx.strokeStyle = "rgba(92, 168, 220, 0.85)";
-                        ctx.lineWidth = 2.6;
+                        ctx.strokeStyle = "rgba(96, 170, 220, 0.78)";
+                        ctx.lineWidth = 2.4;
                         ctx.lineCap = "round";
                         ctx.stroke();
-                        // 内层高亮纯白冰芯
                         ctx.beginPath();
                         buildCrystalPath(radius);
                         ctx.strokeStyle = "rgba(255, 255, 255, 0.98)";
-                        ctx.lineWidth = 1.3;
+                        ctx.lineWidth = 1.25;
                         ctx.lineCap = "round";
                         ctx.stroke();
                         ctx.restore();
                     }}
 
                     function drawOrb(x, y, radius) {{
-                        // 径向渐变雪球：纯白雪芯 -> 冰晶浅蓝边缘，自带浅底色对比度
                         const grad = ctx.createRadialGradient(x - radius * 0.25, y - radius * 0.25, radius * 0.1, x, y, radius);
                         grad.addColorStop(0, "rgba(255, 255, 255, 1)");
-                        grad.addColorStop(0.68, "rgba(232, 246, 255, 0.96)");
-                        grad.addColorStop(1, "rgba(135, 196, 238, 0.88)");
+                        grad.addColorStop(0.7, "rgba(234, 247, 255, 0.95)");
+                        grad.addColorStop(1, "rgba(142, 200, 238, 0.84)");
                         ctx.fillStyle = grad;
                         ctx.beginPath();
                         ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -1112,8 +1131,8 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
 
                             ctx.save();
                             ctx.globalAlpha = f.alpha;
-                            ctx.shadowColor = "rgba(68, 148, 206, 0.65)";
-                            ctx.shadowBlur = f.layer === 0 ? 4 : 8;
+                            ctx.shadowColor = "rgba(72, 150, 206, 0.58)";
+                            ctx.shadowBlur = f.layer === 0 ? 4 : 7;
                             if (f.layer === 2) {{
                                 drawCrystal(f.x, f.y, f.r, f.angle);
                             }} else {{
@@ -1132,8 +1151,8 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
                         active = true;
                         if (width === 0 || height === 0) resize();
                         if (!flakes.length) initFlakes();
-                        canvas.style.transition = "opacity 0.9s ease";
-                        frost.style.transition = "opacity 0.9s ease";
+                        canvas.style.transition = "opacity 1.0s ease";
+                        frost.style.transition = "opacity 1.0s ease";
                         canvas.style.opacity = "1";
                         frost.style.opacity = "1";
                         if (rafId) {{
@@ -1145,8 +1164,8 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
 
                     function stopSnow(immediate) {{
                         active = false;
-                        canvas.style.transition = immediate ? "opacity 0.2s ease" : "opacity 0.4s ease";
-                        frost.style.transition = immediate ? "opacity 0.2s ease" : "opacity 0.4s ease";
+                        canvas.style.transition = immediate ? "opacity 0.2s ease" : "opacity 0.45s ease";
+                        frost.style.transition = immediate ? "opacity 0.2s ease" : "opacity 0.45s ease";
                         canvas.style.opacity = "0";
                         frost.style.opacity = "0";
                         if (fadeOutTimer) win.clearTimeout(fadeOutTimer);
@@ -1158,7 +1177,7 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
                                 }}
                                 ctx.clearRect(0, 0, width, height);
                             }}
-                        }}, immediate ? 210 : 420);
+                        }}, immediate ? 210 : 460);
                     }}
 
                     function scheduleIdle() {{
@@ -1177,6 +1196,19 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
                         scheduleIdle();
                     }}
 
+                    function onVisibilityChange() {{
+                        if (doc.hidden) {{
+                            if (rafId) {{
+                                win.cancelAnimationFrame(rafId);
+                                rafId = null;
+                            }}
+                        }} else if (active && !rafId) {{
+                            rafId = win.requestAnimationFrame(tick);
+                        }} else if (cfg.mode === "auto" && !active) {{
+                            scheduleIdle();
+                        }}
+                    }}
+
                     function syncMode() {{
                         applyFrostStyle();
                         if (idleTimer) {{
@@ -1193,25 +1225,15 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
                         }}
                     }}
 
+                    const activityEvents = ["mousemove", "mousedown", "keydown", "wheel", "touchstart", "scroll"];
                     resize();
                     initFlakes();
                     win.addEventListener("resize", resize, {{ passive: true }});
-                    ["mousemove", "mousedown", "keydown", "wheel", "touchstart", "scroll"].forEach(function(evt) {{
+                    activityEvents.forEach(function(evt) {{
                         win.addEventListener(evt, onUserActivity, {{ passive: true }});
                         doc.addEventListener(evt, onUserActivity, {{ passive: true }});
                     }});
-                    doc.addEventListener("visibilitychange", function() {{
-                        if (doc.hidden) {{
-                            if (rafId) {{
-                                win.cancelAnimationFrame(rafId);
-                                rafId = null;
-                            }}
-                        }} else if (active && !rafId) {{
-                            rafId = win.requestAnimationFrame(tick);
-                        }} else if (cfg.mode === "auto" && !active) {{
-                            scheduleIdle();
-                        }}
-                    }});
+                    doc.addEventListener("visibilitychange", onVisibilityChange);
 
                     win.__EZRISK_SNOW__ = {{
                         updateConfig: function(nextCfg) {{
@@ -1225,6 +1247,18 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
                             }} else if (cfg.mode === "auto" && !active && !idleTimer) {{
                                 scheduleIdle();
                             }}
+                        }},
+                        destroy: function() {{
+                            active = false;
+                            if (idleTimer) win.clearTimeout(idleTimer);
+                            if (fadeOutTimer) win.clearTimeout(fadeOutTimer);
+                            if (rafId) win.cancelAnimationFrame(rafId);
+                            win.removeEventListener("resize", resize);
+                            activityEvents.forEach(function(evt) {{
+                                win.removeEventListener(evt, onUserActivity);
+                                doc.removeEventListener(evt, onUserActivity);
+                            }});
+                            doc.removeEventListener("visibilitychange", onVisibilityChange);
                         }}
                     }};
                 }})();
@@ -1291,9 +1325,9 @@ def main():
 
             st.markdown("<div style='font-size:0.85rem; font-weight:bold; color:var(--ac-text); margin:10px 0 6px 0;'>❄️ 冬日氛围</div>", unsafe_allow_html=True)
 
-            snow_options = ["自动待机(5s)", "常驻飘雪", "关闭"]
+            snow_options = ["自动待机(10s)", "常驻飘雪", "关闭"]
             if st.session_state.get("snow_mode") not in snow_options:
-                st.session_state.snow_mode = "自动待机(5s)"
+                st.session_state.snow_mode = "自动待机(10s)"
 
             selected_snow = st.selectbox(
                 "冬日氛围",
@@ -1881,7 +1915,7 @@ def main():
     </div>
     """, unsafe_allow_html=True)
 
-    _render_winter_snowfall(st.session_state.get("snow_mode", "自动待机(5s)"), current_theme)
+    _render_winter_snowfall(st.session_state.get("snow_mode", "自动待机(10s)"), current_theme)
 
 if __name__ == "__main__":
     main()
