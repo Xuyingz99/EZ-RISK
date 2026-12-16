@@ -604,20 +604,25 @@ def usage_stats_modal():
         st.error("❌ 密码错误")
 
 # ==========================================
-# 动森风格弹窗：网页说明（产品定位与硬核工程浓缩报告）
+# 动森风格弹窗：网页说明（极客工程架构与算子矩阵说明书）
 # ==========================================
-@st.dialog("📖 Take It Easy · 产品架构与工程说明书", width="large")
+@st.dialog("📖 EZ-RISK · 架构设计与核心算子说明书", width="large")
 def help_modal():
     card_bg = st.session_state.get("card_bg", "rgb(247, 243, 223)")
     card_border = st.session_state.get("card_border", "#c4b89e")
 
     pill_style = (
         f"display:inline-block;background:var(--ac-card);border:1.5px solid {card_border};"
-        "border-radius:999px;padding:3px 11px;font-size:0.78rem;font-weight:700;"
-        "margin:3px 5px 3px 0;box-shadow:0 2px 4px rgba(107,92,67,0.06);"
+        "border-radius:999px;padding:3px 11px;font-size:0.76rem;font-weight:700;"
+        "font-family:'Nunito',Consolas,monospace;margin:3px 5px 3px 0;"
+        "box-shadow:0 2px 4px rgba(107,92,67,0.06);"
+    )
+    code_tag = (
+        f"display:inline-block;background:rgba(89,193,154,0.14);border:1px solid {card_border};"
+        "border-radius:6px;padding:1px 6px;font-size:0.74rem;font-family:Consolas,monospace;margin-top:3px;"
     )
     sec_title_style = (
-        "font-size:1.12rem;font-weight:900;color:var(--ac-green) !important;"
+        "font-size:1.1rem;font-weight:900;color:var(--ac-green) !important;"
         "margin:22px 0 10px 0;display:flex;align-items:center;gap:6px;"
     )
     sub_card_style = (
@@ -626,134 +631,134 @@ def help_modal():
     )
 
     html = (
-        '<div style="font-size:0.92rem;color:var(--ac-text);line-height:1.65;">'
+        '<div style="font-size:0.9rem;color:var(--ac-text);line-height:1.65;">'
         # --- 顶部 Hero 定位卡片 ---
         f'<div style="background:var(--ac-info-bg);border:2.5px solid {card_border};border-radius:24px;padding:18px 22px;margin-bottom:16px;box-shadow:0 4px 12px rgba(107,92,67,0.08);">'
-        '<div style="font-size:1.18rem;font-weight:900;color:var(--ac-green) !important;margin-bottom:6px;">🏝️ 专为大宗商品风控条线打造的全栈自动化数据与公文生成中枢</div>'
-        '<div style="font-size:0.9rem;line-height:1.7;">'
-        '<b>Take It Easy (EZ-RISK)</b> 是一套独立设计并工程落地的轻量级风控办公生产力终端。它聚焦大宗贸易风控高频、多源、强格式规范的报表痛点，将原本依赖人工跨表核对、手工追溯环比与反复调整排版的繁琐流程，浓缩为<b>“拖入原始表 → 内存流式计算 → 一键交付核算台账 + 标准催收话术 + 出版级正式公文 Word / 监控长图”</b>的极简闭环。'
+        '<div style="font-size:1.16rem;font-weight:900;color:var(--ac-green) !important;margin-bottom:6px;">🏝️ In-Memory Commodity Risk ETL &amp; OpenXML Document Compiler</div>'
+        '<div style="font-size:0.88rem;line-height:1.7;">'
+        '<b>Take It Easy (EZ-RISK)</b> 是一套面向大宗商品现货与基差贸易场景独立构建的<b>纯内存流式风控计算与公文编译引擎</b>。系统将非标 ERP 导出的异构脏表抽象为标准化的内存编译管线：<code>Adaptive Header Parser → Dual-Hash Entity Resolver → Vectorized Domain Operators → OpenXML / Grid Raster Compilers</code>，在<b>零磁盘落盘（Zero-Disk I/O）</b>前提下一键构建核算台账、分级催收报文与双端像素级锁定公文。'
         '</div>'
         '<div style="margin-top:10px;">'
-        f'<b style="{pill_style}">Python · Streamlit</b>'
-        f'<b style="{pill_style}">Pandas · OpenPyXL</b>'
-        f'<b style="{pill_style}">OpenXML (python-docx)</b>'
-        f'<b style="{pill_style}">Matplotlib 物理网格渲染</b>'
-        f'<b style="{pill_style}">PyGithub 在线热更新</b>'
-        f'<b style="{pill_style}">Upstash Serverless Redis</b>'
-        f'<b style="{pill_style}">GitHub Actions 无头保活</b>'
+        f'<b style="{pill_style}">Python 3.10+ · Streamlit 1.53</b>'
+        f'<b style="{pill_style}">Pandas · NumPy · OpenPyXL</b>'
+        f'<b style="{pill_style}">OpenXML AST/DOM (python-docx)</b>'
+        f'<b style="{pill_style}">AST Safe Formula Eval + Matplotlib 350DPI</b>'
+        f'<b style="{pill_style}">PyGithub Hot-Reload</b>'
+        f'<b style="{pill_style}">Upstash Redis REST (2s Circuit-Breaker)</b>'
+        f'<b style="{pill_style}">Headless Puppeteer Keep-Alive</b>'
         '</div>'
         '</div>'
 
-        # --- 一、破局传统：四大产品差异化价值 ---
-        f'<div style="{sec_title_style}">🆚 一、为什么传统 BI 与 Excel 宏无法替代？</div>'
+        # --- 一、架构范式对比 ---
+        f'<div style="{sec_title_style}">⚡ 一、架构定位：为什么通用 BI 与本地 VBA/PQ 无法收敛此类场景？</div>'
         '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">'
         f'<div style="{sub_card_style}">'
-        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">📄 打通“看数据”到“发公文”的最后一公里</div>'
-        '<div style="font-size:0.85rem;">传统 BI 止步于可视化看板，业务人员仍需手工算环比、截图拼凑 Word。本系统直接穿透底层数据，自动生成<b>带标准公文语态、红字重点高亮、复合表头及即时群发催收话术</b>的正式报告。</div>'
+        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">📄 从“指标可视化”跨越到“公文级排版编译”</div>'
+        '<div style="font-size:0.84rem;">BI 工具的终点是图表渲染，无法交付正式汇报文档。本引擎直接操纵底层 OpenXML 节点树，编译输出<b>含动态红字阈值高亮、跨行复合表头、正文纵向与 15 列附表横向分节混排</b>的出版级 <code>.docx</code> 与即时催收报文。</div>'
         '</div>'
         f'<div style="{sub_card_style}">'
-        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">🧠 复杂风控业务口径的零代码黑盒封装</div>'
-        '<div style="font-size:0.85rem;">无需编写 Power Query M 函数或 VBA。系统将大宗贸易特化规则（如<b>总部/大区视角自动感知、1~49 吨与万吨量纲自适应切换、盯市浮亏保证金覆盖判定</b>）深度内化，彻底消除人工口径误差。</div>'
+        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">🧠 非结构化语义解析与领域算子内聚</div>'
+        '<div style="font-size:0.84rem;">将传统公式难以表达的复杂逻辑（如<b>自由备注文本正则状态机抽离、跨周断档向上非空回溯、<code>[1,49]</code> 吨至万吨动态量纲跃迁、盯市浮亏安全垫判定</b>）完全代码化封装，消除手工公式链断裂风险。</div>'
         '</div>'
         f'<div style="{sub_card_style}">'
-        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">🛡️ 纯内存流转与“阅后即焚”合规防线</div>'
-        '<div style="font-size:0.85rem;">无需安装重型客户端，杜绝本地残留敏感台账缓存。全链路依托内存 <code>BytesIO</code> 瞬态计算，生命周期与当前会话严格绑定，<b>零业务数据落盘</b>，天然满足企业授信与财务数据保密要求。</div>'
+        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">🛡️ Ephemeral 瞬态内存沙箱（零落盘合规）</div>'
+        '<div style="font-size:0.84rem;">全链路输入输出均驻留于内存 <code>io.BytesIO</code> 字节流缓冲区，无任何临时业务文件写入宿主磁盘；计算生命周期与单次会话严格绑定，从架构底层杜绝授信与客商敏感数据残留。</div>'
         '</div>'
         f'<div style="{sub_card_style}">'
-        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">🍃 “动森海岛”减压美学与交互巧思</div>'
-        '<div style="font-size:0.85rem;">打破传统后台工具的冰冷压迫感，内置<b>“🏝️ 狸克海岛 / 🌊 冲浪海滩”双主题引擎</b>、NookPhone 有机圆角卡片与定制海岛光标，在高频高压的风控核对场景中提供舒适治愈的交互体验。</div>'
+        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">🍃 高亲和度“动森”双主题 UI 状态机</div>'
+        '<div style="font-size:0.84rem;">基于 CSS Custom Properties 动态注入<b>“🏝️ 狸克海岛 / 🌊 冲浪海滩”双色盘</b>，静态字体与矢量纹理经 <code>@st.cache_data</code> 内存驻留内联，以有机圆角与海岛交互反馈对冲高频风控作业的认知负荷。</div>'
         '</div>'
         '</div>'
 
-        # --- 二、七大核心风控引擎全景矩阵（重构原表格） ---
-        f'<div style="{sec_title_style}">🧭 二、七大风控自动化工作流全景矩阵</div>'
-        '<div style="font-size:0.84rem;margin-bottom:8px;opacity:0.88;">覆盖大宗商品贸易<b>“事前准入 → 事中盯市与履约监控 → 事后授信复盘”</b>全业务周期：</div>'
+        # --- 二、七大风控流水线核心算子矩阵 ---
+        f'<div style="{sec_title_style}">🧬 二、七大风控自动化流水线（Pipelines &amp; Domain Operators）</div>'
+        '<div style="font-size:0.83rem;margin-bottom:8px;opacity:0.9;">打通大宗贸易 <b>事前保证金准入 → 事中盯市追保与购销履约 → 事后授信限额与赊销账龄复盘</b> 完整闭环：</div>'
         f'<div style="overflow-x:auto;border:2px solid {card_border};border-radius:16px;background:var(--ac-card);">'
-        '<table style="width:100%;border-collapse:collapse;font-size:0.83rem;line-height:1.55;">'
+        '<table style="width:100%;border-collapse:collapse;font-size:0.81rem;line-height:1.55;">'
         f'<tr style="background:var(--ac-info-bg);border-bottom:2px solid {card_border};">'
-        '<th style="padding:10px 12px;text-align:left;width:19%;">风控模块</th>'
-        '<th style="padding:10px 12px;text-align:left;width:23%;">输入特征与解决痛点</th>'
-        '<th style="padding:10px 12px;text-align:left;width:36%;">核心算法与内置风控规则</th>'
-        '<th style="padding:10px 12px;text-align:left;width:22%;">一键交付产物</th>'
+        '<th style="padding:10px 11px;text-align:left;width:18%;">Pipeline 入口</th>'
+        '<th style="padding:10px 11px;text-align:left;width:21%;">输入拓扑与脏数据挑战</th>'
+        '<th style="padding:10px 11px;text-align:left;width:39%;">核心处理算子、数据结构与领域规则</th>'
+        '<th style="padding:10px 11px;text-align:left;width:22%;">零落盘编译产物 (BytesIO)</th>'
         '</tr>'
         f'<tr style="border-bottom:1px solid {card_border};">'
-        '<td style="padding:9px 12px;font-weight:800;">📈 初始保证金处理</td>'
-        '<td style="padding:9px 12px;">双期台账人工逐笔比对耗时，易漏看跨期回款与长期挂账合同</td>'
-        '<td style="padding:9px 12px;">多格式日期与特征词自动盲辨今日/对照表；跨期继承历史逾期分类；自动追踪<b>前一日已回清消失合同</b>并筛查<b>超半年/一年长期未处理明细</b></td>'
-        '<td style="padding:9px 12px;">多 Sheet 预警染色台账 + 分经营部催收群发话术 + 回款/长账龄提醒卡</td>'
+        f'<td style="padding:9px 11px;font-weight:800;">📈 初始保证金<br><span style="{code_tag}">logic_init.py</span></td>'
+        '<td style="padding:9px 11px;">双期 <code>WSBZJQKB</code> 盲传；文件名日期格式异构（8位/点分/无年份），表头前含随机空行</td>'
+        '<td style="padding:9px 11px;">• <b>多正则时间距离决策树</b>自动绑定 <code>T</code> 与 <code>T-1</code> 期文件并剔除前导空行<br>• 合同号哈希映射继承历史分类；做<b>集合差集 <code>Last_A_Overdue \\ Today_All</code></b> 捕获前一日已回清核销合同<br>• 向量掩码分层筛查 <code>B/E类≥180d</code> 与 <code>C类≥365d</code> 长账龄挂账，注入 <code>=SUBTOTAL(103,...)</code> 动态连续序号</td>'
+        '<td style="padding:9px 11px;">• 多 Sheet 条件染色台账（自动置顶 A 类明细）<br>• 分经营部群发催收报文<br>• 回款核销与长账龄预警卡</td>'
         '</tr>'
         f'<tr style="border-bottom:1px solid {card_border};background:rgba(249,246,237,0.45);">'
-        '<td style="padding:9px 12px;font-weight:800;">📉 追加保证金处理</td>'
-        '<td style="padding:9px 12px;">总部与大区汇报维度不同，涨跌价分类与小吨位换算易出错</td>'
-        '<td style="padding:9px 12px;">多维条件自动滤除免收与未认领噪音；<b>依据大区唯一值数量自动切换“总部全局/单大区经营部”报告视角</b>；涨跌价拆分与吨/万吨智能换算</td>'
-        '<td style="padding:9px 12px;">清洗后追保台账（含内嵌报告页）+ 业务单位与分客户双维简报预览</td>'
+        f'<td style="padding:9px 11px;font-weight:800;">📉 追加保证金<br><span style="{code_tag}">logic_add.py</span></td>'
+        '<td style="padding:9px 11px;">前 30 行表头位置漂移；总部全局与单大区汇报聚合粒度完全不同</td>'
+        '<td style="padding:9px 11px;">• <b>关键词命中数 × 非空密度双维打分</b>锁定表头，逐格深拷贝原表 <code>Font/Fill/Border</code> 样式<br>• <b>组织基数自适应路由</b>：计算有效大区唯一值基数 <code>k</code>，<code>k≥2 或 0</code> 编译总部多维汇总，<code>k=1</code> 自动下钻至单大区经营部级报告<br>• 拆分涨/跌价风险敞口，小微吨位自动降维至“吨”、大宗量级按“万吨”去尾零格式化</td>'
+        '<td style="padding:9px 11px;">• 含清洗明细与内嵌报告页的追保台账 <code>.xlsx</code><br>• 业务单位 + 客商逾期优先级双栏简报</td>'
         '</tr>'
         f'<tr style="border-bottom:1px solid {card_border};">'
-        '<td style="padding:9px 12px;font-weight:800;">⏱️ 逾期销售处理</td>'
-        '<td style="padding:9px 12px;">分批次与一次性合同表头结构迥异，多表合并与客商归属映射繁琐</td>'
-        '<td style="padding:9px 12px;">支持最多 12 份<b>分批次（I~VI 期）/一次性文件表头定性混合盲传</b>；结合<b>全半角括号归一化</b>穿透映射战略/内部/中小客户；双重比例阈值标记严重逾期与重点关注</td>'
-        '<td style="padding:9px 12px;">双色源标记合并台账 + 催收通报话术 + <b>正文竖排/15列附表横排混排 Word 周报</b></td>'
+        f'<td style="padding:9px 11px;font-weight:800;">⏱️ 逾期销售中枢<br><span style="{code_tag}">logic_XS.py</span></td>'
+        '<td style="padding:9px 11px;">最多 12 份分批次（含 <code>逾期天数I~VI</code>）与一次性台账混传；客商括号全半角混杂</td>'
+        '<td style="padding:9px 11px;">• <b>单次 <code>ExcelFile</code> 挂载复用</b>前 200 行缓存，以 <code>I~VI</code> 期列特征优先于文件名自动分流 <code>batch/once</code> 并取行级 <code>max()</code><br>• 剥离 <code>U+3000/U+00A0</code> 隐形空白，基于 <code>mtime</code> 缓存<b>原始键 + 括号归一化双哈希表</b>穿透映射战略/内部/中小客商<br>• 双比例阈值（<code>逾期期/执行期≥0.5 &amp; 逾期额/合同额≥0.5</code>）打标严重逾期；利用 <code>WD_SECTION.NEW_PAGE</code> 实现<b>正文竖排 + 15 列宽表横排分节混排</b></td>'
+        '<td style="padding:9px 11px;">• 双色溯源（蓝/橙）合并监控台账 <code>.xlsx</code><br>• 分级催收通报文本<br>• 横竖分节混排出版级 <code>.docx</code> 周报</td>'
         '</tr>'
         f'<tr style="border-bottom:1px solid {card_border};background:rgba(249,246,237,0.45);">'
-        '<td style="padding:9px 12px;font-weight:800;">🛒 逾期采购处理</td>'
-        '<td style="padding:9px 12px;">多表冗余记录难对齐，行情波动下缺乏直观的保证金安全垫评估</td>'
-        '<td style="padding:9px 12px;">最多 6 份日报对齐去重与特殊港口部门自动剥离重映射；<b>实时联动现货市价计算盯市盈亏，逐户判定已收保证金能否覆盖潜在涨幅损失</b></td>'
-        '<td style="padding:9px 12px;">标准化采购监控台账 + 网页通报摘要 + 含 16 列供应商风险评估表的 Word 报告</td>'
+        f'<td style="padding:9px 11px;font-weight:800;">🛒 逾期采购盯市<br><span style="{code_tag}">logic_CG.py</span></td>'
+        '<td style="padding:9px 11px;">最多 6 份日报多表冗余；需联动现货市价量化违约涨价敞口与保证金安全垫</td>'
+        '<td style="padding:9px 11px;">• 单次句柄解析 + 9 维业务复合键幂等去重；正则识别港口平台（营口/锦州/大连）独立剥离重映射<br>• <b>Mark-to-Market (MTM) 盯市算子</b>：向量化计算 <code>(现货价-合同价)×逾期量</code>，在合同层与供应商聚合层双重判定 <code>浮亏 &gt; 已收保证金</code> 风险暴露<br>• 正则切分 ASCII/东亚字符流，混排绑定 <code>Times New Roman</code> 与 <code>仿宋_GB2312</code> 及带圈序号（<code>①~㊿</code>）</td>'
+        '<td style="padding:9px 11px;">• 25 列标准化采购监控台账 <code>.xlsx</code><br>• 网页即时风险摘要<br>• 含 16 列定宽供应商风险矩阵的 <code>.docx</code> 报告</td>'
         '</tr>'
         f'<tr style="border-bottom:1px solid {card_border};">'
-        '<td style="padding:9px 12px;font-weight:800;">📊 信用风险管理日报</td>'
-        '<td style="padding:9px 12px;">战略客户通报含复杂合并单元格，且云端 Linux 环境无 Office 无法导 PDF</td>'
-        '<td style="padding:9px 12px;">基于合并单元格坐标区间与底纹特征自动提取三大品种线集团明细；<b>Windows 原生调用 COM 导 PDF，Linux 云端自动降级为公式自求值 + 高清图像渲染</b></td>'
-        '<td style="padding:9px 12px;">分品种线彩色卡片预览 + 标准公文 Word 日报 + 限额监控 PDF / 高清长图</td>'
+        f'<td style="padding:9px 11px;font-weight:800;">📊 信用风险日报<br><span style="{code_tag}">logic_credit.py</span></td>'
+        '<td style="padding:9px 11px;">战略客商表含跨行合并单元格；Linux 云端无 Office COM 且未保存公式缓存值</td>'
+        '<td style="padding:9px 11px;">• 解析 <code>merged_cells.ranges</code> 拓扑区间结合底纹非空特征，差异化聚合玉米/粮谷/大豆三线集团明细<br>• <b>双轨跨平台导出</b>：Windows 走隔离态 <code>DispatchEx</code> COM 原生导 PDF；Linux 并发挂载数据态/公式态双工作簿，经 <b>Python <code>ast</code> 安全算术语法树自求值</b>补全公式，由 Matplotlib 按网格样式 1:1 栅格化 <code>350 DPI</code> 长图</td>'
+        '<td style="padding:9px 11px;">• 三品种线主题卡片预览<br>• 标准公文 <code>.docx</code> 日报<br>• 外部限额与正大额度 PDF / <code>350 DPI</code> 高清 PNG</td>'
         '</tr>'
         f'<tr style="border-bottom:1px solid {card_border};background:rgba(249,246,237,0.45);">'
-        '<td style="padding:9px 12px;font-weight:800;">📋 预付款业务处理</td>'
-        '<td style="padding:9px 12px;">多品种周报需手工汇总拆分，且每周需人工续写历史台账计算环比</td>'
-        '<td style="padding:9px 12px;">多表智能表头打分合并并注入 <code>SUBTOTAL</code> 动态公式；按性质自动拆解政策性保证金与货款子表；<b>自动定位历史汇总表首空行续写当期值并计算周环比</b></td>'
-        '<td style="padding:9px 12px;">合并周报表（含保证金/货款子表）+ 自动续写后的历史汇总表 + Word 专项报告</td>'
+        f'<td style="padding:9px 11px;font-weight:800;">📋 预付款自续写<br><span style="{code_tag}">logic_prepay.py</span></td>'
+        '<td style="padding:9px 11px;">多品种双行复合表头周报合并；每周需人工追加历史时间序列台账重算环比</td>'
+        '<td style="padding:9px 11px;">• 双行复合表头（主表头+账龄子列）评分识别，自动覆写最近周三截止日并注入 <code>SUBTOTAL(9/103)</code> 公式<br>• 按预付性质拆解构建“政策性保证金”与“货款”独立子表<br>• <b>历史台账首空行探针</b>：扫描周度汇总表 <code>data</code> 页各指标列首个空位原子写入当期值，自动提取前值计算环比增减</td>'
+        '<td style="padding:9px 11px;">• 合并主表+保证金/货款子表 <code>.xlsx</code><br>• 自动续写后的历史周度汇总 <code>.xlsx</code><br>• 标准公文 <code>.docx</code> 预付周报</td>'
         '</tr>'
         '<tr>'
-        '<td style="padding:9px 12px;font-weight:800;">📝 逾期赊销周报</td>'
-        '<td style="padding:9px 12px;">需跨 3 类大表联动核算，备注文本非结构化，节假日历史断档导致环比失真</td>'
-        '<td style="padding:9px 12px;"><b>正则语义引擎</b>从非结构化说明中精准提取实际逾期/曾逾期金额天数与回清状态；<b>“向上动态追溯”算法</b>自动回补历史断档周数据，重算同环比、PPT 变动与十大逾期客商</td>'
-        '<td style="padding:9px 12px;">多表自动回填更新的赊销数据汇总 Excel + 复合表头出版级 Word 周报</td>'
+        f'<td style="padding:9px 11px;font-weight:800;">📝 逾期赊销周报<br><span style="{code_tag}">logic_credit_sale.py</span></td>'
+        '<td style="padding:9px 11px;">日报+逾期汇总+历史汇总 3 表强耦合；情况说明文本非结构化；节假日历史断档</td>'
+        '<td style="padding:9px 11px;">• <b>单次工作簿反序列化跨 4 阶段共享</b>（明细/额度/海大/经营部），I/O 解析开销直降 75%<br>• <b>多模式正则状态机</b>从自由备注中抽离实际逾期/曾逾期/剩余逾期金额天数及正反向“回清日期”<br>• <b>时间序列“向上动态追溯”算子</b>：按基准周推算行号，遇节假日断档向上逆向搜索最近非空基期并红字回补，联动重算同环比、PPT 百分点变动与年度 Top10 逾期集团</td>'
+        '<td style="padding:9px 11px;">• 三子表自动回填续写的赊销数据汇总 <code>.xlsx</code><br>• 含双层跨列合并表头与 Top10 榜单的 <code>.docx</code> 周报</td>'
         '</tr>'
         '</table>'
         '</div>'
 
-        # --- 三、四大硬核工程突破（技术揭秘） ---
-        f'<div style="{sec_title_style}">🔬 三、底层硬核工程突破（为什么它足够稳健？）</div>'
+        # --- 三、四大底层硬核工程突破 ---
+        f'<div style="{sec_title_style}">🔬 三、核心工程突破（Hardcore Engineering Deep-Dive）</div>'
         '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">'
         f'<div style="{sub_card_style}">'
-        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">1️⃣ 异构脏表头自适应评分与括号归一化</div>'
-        '<div style="font-size:0.84rem;">真实 ERP 导出的 Excel 常带有飘忽的说明行及隐形全角/不间断空格（<code>U+3000</code>/<code>U+00A0</code>）。系统内置<b>前 200 行滑动窗口特征打分器</b>精准锚定真实表头，并通过<b>全半角括号归一化双字典回退匹配</b>，彻底挽回传统 VLOOKUP 因符号差异漏配的战略大客户。</div>'
+        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">1️⃣ OpenXML 三重物理宽度锁（MS Word &amp; WPS 零坍塌）</div>'
+        '<div style="font-size:0.83rem;">直接操纵底层 <code>lxml</code> 节点树：清理冗余属性并同步写入 <code>&lt;w:tblLayout w:type="fixed"/&gt;</code>、按 <code>1cm ≈ 567 dxa</code> 重建全局 <code>&lt;w:tblGrid&gt;</code>，并对合并后每一单元格强制注入 WPS 引擎严格依赖的 <code>&lt;w:tcW w:type="dxa"/&gt;</code> 与 <code>&lt;w:tblHeader/&gt;</code> 跨页表头锁。</div>'
         '</div>'
         f'<div style="{sub_card_style}">'
-        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">2️⃣ MS Word / WPS 双端像素级 OpenXML 防火墙</div>'
-        '<div style="font-size:0.84rem;">针对 <code>python-docx</code> 生成表格在国产 WPS 中极易列宽坍塌的行业通病，深入底层 XML 同步注入 <code>&lt;w:tblLayout w:type="fixed"/&gt;</code>、<code>&lt;w:tblGrid&gt;</code> 与<b>逐单元格 <code>&lt;w:tcW&gt;</code> 物理宽度锁</b>及跨页重复表头标签，实现双端零变形渲染。</div>'
+        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">2️⃣ 基于 AST 抽象语法树的安全公式自求值渲染</div>'
+        '<div style="font-size:0.83rem;">彻底摒弃存在代码注入风险的裸 <code>eval()</code>，在展开 Excel <code>IFERROR / SUM / SUBTOTAL / ROW()</code> 区间引用后，通过 Python <code>ast.parse</code> 构建纯算术语法树求值器（仅白名单放行数值常量与四则运算节点，原生支持科学计数法与零除容错），配合 <code>lru_cache</code> 字体度量绘制高清网格图。</div>'
         '</div>'
         f'<div style="{sub_card_style}">'
-        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">3️⃣ 无 Office 云端双工作簿公式自算与镜像渲染</div>'
-        '<div style="font-size:0.84rem;">在 Linux 容器无 Excel COM 组件且未缓存公式返回空值时，系统<b>并发挂载数据态与公式态双工作簿</b>，动态展开 <code>SUM/SUBTOTAL/IFERROR</code> 求值补全，再由 Matplotlib 按合并坐标与单元格样式 1:1 绘制高清监控图。</div>'
+        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">3️⃣ 隐形空白清洗与 mtime 驱动的双哈希实体缓存</div>'
+        '<div style="font-size:0.83rem;">针对 ERP 导出混杂的 <code>U+3000</code> 全角空格与 <code>U+00A0</code> 不间断空格统一正则剥离；以 <code>(filepath, os.path.getmtime)</code> 为键构建原始客商名与全半角括号归一化双哈希缓存——日常匹配 <code>0 ms</code> 内存直出，热更新写盘后因 <code>mtime</code> 跃迁自动穿透刷新。</div>'
         '</div>'
         f'<div style="{sub_card_style}">'
-        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">4️⃣ 时间序列“向上动态追溯”抗断档算法</div>'
-        '<div style="font-size:0.84rem;">处理跨周度汇总台账时，不依赖死板的固定行偏移，而是基于基准周自动推算目标行，并<b>向上逆向扫描最近有效非空基期</b>，自动填补节假日断档空行并同步刷新累计均值与同比/环比指标。</div>'
+        '<div style="font-weight:800;color:var(--ac-green-dark) !important;margin-bottom:4px;">4️⃣ 隔离态 COM 进程管理与单遍句柄复用</div>'
+        '<div style="font-size:0.83rem;">Windows 本地 PDF 导出采用 <code>DispatchEx</code> 独立进程实例配合 <code>CoInitialize / try-finally</code> 确定性回收，绝不干扰宿主已打开的办公文档；多文件上传链路复用单次 <code>ExcelFile / Workbook</code> 内存句柄，大幅压缩 ZIP/XML 重复解压开销。</div>'
         '</div>'
         '</div>'
 
         # --- 四、零成本 Serverless 云原生闭环架构 ---
         f'<div style="{sec_title_style}">☁️ 四、零运维成本的 Serverless 云原生生产架构</div>'
         f'<div style="{sub_card_style}">'
-        '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;font-size:0.84rem;">'
-        '<div><b>⚡ 状态与缓存层：</b>基于 <code>session_state</code> 实现跨交互结果保持，切换模块不丢失已生成文件；静态素材本地化内联，彻底摆脱外部 CDN 抖动。</div>'
-        '<div><b>🔄 配置热更新层：</b>管理面板直连 GitHub REST API 在线校验并热更新《客户关系清单》，配合 60s TTL 缓存主动清理与本地文件三级兜底，无需重启发版即可秒级生效。</div>'
-        '<div><b>📊 无状态遥测层：</b>独立封装 Upstash Serverless Redis REST 模块（<code>incr</code> / <code>mget</code> 批量拉取），内置 2 秒超时熔断与静默降级保护，绝不阻塞核心报表主链路。</div>'
-        '<div><b>🤖 自动保活守护：</b>通过 GitHub Actions 定时驱动 Headless Puppeteer 无头浏览器穿透缓存巡检，自动探测并唤醒休眠容器，零服务器预算实现全天候随时可用。</div>'
+        '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;font-size:0.83rem;">'
+        '<div><b>⚡ 状态与静态缓存层：</b><code>session_state</code> 维护跨 Rerun 结果快照；静态字体与矢量图经 <code>@st.cache_data</code> 进程级单次编码驻留内存，零重复磁盘读取、零外部 CDN 耦合。</div>'
+        '<div><b>🔄 主数据热更新层：</b>管理端直连 GitHub REST API 实现《客户关系清单》Schema 校验、字节幂等比对、<code>main</code> 分支原子提交、60s TTL 缓存即时失效及本地文件三级回退兜底。</div>'
+        '<div><b>📊 熔断式无状态遥测：</b>独立封装 Upstash Redis REST 客户端（<code>POST /incr</code> &amp; <code>GET /mget</code> 单次批量拉取），内置 <b>2s 硬超时熔断与本地会话静默降级</b>，任何网络异常均不阻塞核心风控计算。</div>'
+        '<div><b>🤖 无头浏览器保活守护：</b>GitHub Actions 每小时双半点调度 Headless Puppeteer（配齐低内存防崩参数与动态时间戳缓存击穿），自动探测并物理点击唤醒休眠容器。</div>'
         '</div>'
         '</div>'
 
-        '<div style="text-align:right;font-weight:800;margin-top:16px;font-size:0.85rem;opacity:0.75;">Designed &amp; Engineered by Xuyingzhe</div>'
+        '<div style="text-align:right;font-weight:800;margin-top:16px;font-size:0.84rem;opacity:0.75;">Designed &amp; Engineered by Xuyingzhe</div>'
         '</div>'
     )
     st.markdown(html, unsafe_allow_html=True)
