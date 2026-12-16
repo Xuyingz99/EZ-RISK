@@ -43,17 +43,24 @@ FINAL_OUTPUT_COLS = [
 def locate_header_and_read_io(file_stream, sheet_name, key_columns):
     try:
         file_stream.seek(0)
-        df_raw = pd.read_excel(file_stream, sheet_name=sheet_name, header=None)
-        header_row_idx = -1
-        for i, row in df_raw.iterrows():
-            row_values = [str(x).strip().replace('\n', '').replace(' ', '') for x in row.values if pd.notna(x)]
-            if sum(1 for key in key_columns if key in row_values) >= len(key_columns) * 0.8:
-                header_row_idx = i
-                break
-        if header_row_idx == -1:
-            return None
-        file_stream.seek(0)
-        df = pd.read_excel(file_stream, sheet_name=sheet_name, header=header_row_idx)
+        with pd.ExcelFile(file_stream) as xl:
+            df_raw = xl.parse(sheet_name=sheet_name, header=None, nrows=200)
+            header_row_idx = -1
+            for i, row in df_raw.iterrows():
+                row_values = [str(x).strip().replace('\n', '').replace(' ', '') for x in row.values if pd.notna(x)]
+                if sum(1 for key in key_columns if key in row_values) >= len(key_columns) * 0.8:
+                    header_row_idx = i
+                    break
+            if header_row_idx == -1:
+                df_raw_full = xl.parse(sheet_name=sheet_name, header=None)
+                for i, row in df_raw_full.iloc[200:].iterrows():
+                    row_values = [str(x).strip().replace('\n', '').replace(' ', '') for x in row.values if pd.notna(x)]
+                    if sum(1 for key in key_columns if key in row_values) >= len(key_columns) * 0.8:
+                        header_row_idx = i
+                        break
+            if header_row_idx == -1:
+                return None
+            df = xl.parse(sheet_name=sheet_name, header=header_row_idx)
         df.columns = df.columns.astype(str).str.replace('\n', '', regex=False).str.strip()
         df.dropna(how='all', inplace=True)
         return df.reset_index(drop=True)

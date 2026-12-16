@@ -1,6 +1,9 @@
 import os
 import io
 import re
+import ast
+import operator
+import functools
 import datetime
 from datetime import timedelta
 import tempfile
@@ -31,12 +34,8 @@ warnings.simplefilter("ignore", category=UserWarning)
 # ==================== 基础辅助函数 ====================
 
 def kill_excel_processes():
-    if platform.system() == "Windows":
-        try:
-            os.system("taskkill /f /im excel.exe >nul 2>&1")
-            os.system("taskkill /f /im et.exe >nul 2>&1")
-        except:
-            pass
+    """保留兼容占位；不再强杀宿主进程中的 Excel/WPS 实例，改由 COM try/finally 安全释放。"""
+    return
 
 def clean_value(val):
     if val is None: return ""
@@ -250,6 +249,35 @@ def generate_word_in_memory(file_stream):
     return out_stream, report_text_dict, logs
 
 
+_ALLOWED_BIN_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+}
+_ALLOWED_UNARY_OPS = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+
+
+def _safe_eval_arithmetic(expr: str) -> float:
+    """使用 AST 安全求值四则运算表达式（支持科学计数法），避免使用裸 eval。"""
+    def _eval_node(node):
+        if isinstance(node, ast.Expression):
+            return _eval_node(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return float(node.value)
+        if isinstance(node, ast.BinOp) and type(node.op) in _ALLOWED_BIN_OPS:
+            return _ALLOWED_BIN_OPS[type(node.op)](_eval_node(node.left), _eval_node(node.right))
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _ALLOWED_UNARY_OPS:
+            return _ALLOWED_UNARY_OPS[type(node.op)](_eval_node(node.operand))
+        raise ValueError(f"Unsupported expression node: {type(node).__name__}")
+
+    tree = ast.parse(expr, mode='eval')
+    return float(_eval_node(tree))
+
+
 # ==================== 增量微创补丁：Excel 动态公式解析器 ====================
 def evaluate_excel_formula(ws_d, formula_str, current_row):
     if not formula_str or not str(formula_str).startswith('='): return None
@@ -299,11 +327,19 @@ def evaluate_excel_formula(ws_d, formula_str, current_row):
     f = re.sub(r'\b([A-Z]+\d+)\b', replace_cell, f)
     
     try:
-        if not re.match(r'^[\d\.\+\-\*/\(\)]+$', f):
+        if not re.match(r'^[\d\.\+\-\*/\(\)E]+$', f):
             return None
-        return float(eval(f))
-    except:
+        return _safe_eval_arithmetic(f)
+    except Exception:
         return 0.0
+
+
+@functools.lru_cache(maxsize=4)
+def _load_font_properties_cached(font_path):
+    """缓存 Matplotlib 字体对象，避免重复读取大体积字体文件。"""
+    if not MATPLOTLIB_AVAILABLE or not font_path or not os.path.exists(font_path):
+        return None
+    return FontProperties(fname=font_path)
 
 
 # ==================== 终极防蜷缩：100%纯物理镜像渲染引擎 ====================
@@ -316,11 +352,13 @@ def render_sheet_range_to_image_stream(ws, range_str):
     
     regular_path = os.path.join(current_dir, 'msyh.ttc')
     if not os.path.exists(regular_path): regular_path = os.path.join(current_dir, 'msyh.ttf')
-    custom_font_regular = FontProperties(fname=regular_path) if os.path.exists(regular_path) else None
+    cached_regular = _load_font_properties_cached(regular_path)
+    custom_font_regular = cached_regular.copy() if cached_regular is not None else None
 
     bold_path = os.path.join(current_dir, 'msyhbd.ttc')
     if not os.path.exists(bold_path): bold_path = os.path.join(current_dir, 'msyhbd.ttf')
-    custom_font_bold = FontProperties(fname=bold_path) if os.path.exists(bold_path) else custom_font_regular
+    cached_bold = _load_font_properties_cached(bold_path)
+    custom_font_bold = cached_bold.copy() if cached_bold is not None else custom_font_regular
 
     range_str = range_str.replace('$', '')
     min_col, min_row, max_col, max_row = range_boundaries(range_str)
@@ -470,7 +508,7 @@ def render_sheet_range_to_image_stream(ws, range_str):
     
     Final_H = max(A4_H, H_in + 1.0)
     
-    fig = plt.figure(figsize=(A4_W, Final_H), dpi=800) 
+    fig = plt.figure(figsize=(A4_W, Final_H), dpi=350) 
     fig.patch.set_facecolor('white')
 
     ax = fig.add_axes([margin_x / A4_W, (Final_H - H_in - 0.4) / Final_H, max_w_in / A4_W, H_in / Final_H])
@@ -597,7 +635,7 @@ def render_sheet_range_to_image_stream(ws, range_str):
         ax.text(W_grid - 0.5, y_curr + 4.0, author_text, ha='right', va='center', fontproperties=custom_font_regular, fontsize=base_fs*0.95)
 
     img_stream = io.BytesIO()
-    fig.savefig(img_stream, format='png', dpi=800, facecolor=fig.get_facecolor(), edgecolor='none', bbox_inches='tight')
+    fig.savefig(img_stream, format='png', dpi=350, facecolor=fig.get_facecolor(), edgecolor='none', bbox_inches='tight')
     plt.close(fig)
     img_stream.seek(0)
     return img_stream
@@ -622,18 +660,31 @@ def generate_export_files_in_memory(file_stream):
             file_stream.seek(0)
             tmp_in.write(file_stream.read())
             temp_excel_path = tmp_in.name
-            
+
+        app = None
+        wb = None
+        coinit_done = False
         try:
+            try:
+                import pythoncom
+                pythoncom.CoInitialize()
+                coinit_done = True
+            except Exception:
+                pythoncom = None
+
             import win32com.client
             try:
-                app = win32com.client.Dispatch("Excel.Application")
-            except:
-                app = win32com.client.Dispatch("Ket.Application") 
-                
+                app = win32com.client.DispatchEx("Excel.Application")
+            except Exception:
+                try:
+                    app = win32com.client.DispatchEx("Ket.Application")
+                except Exception:
+                    app = win32com.client.Dispatch("Ket.Application")
+
             app.Visible = False
             app.DisplayAlerts = False
             wb = app.Workbooks.Open(temp_excel_path, ReadOnly=True)
-            
+
             for s_info in sheets_info:
                 try:
                     ws = wb.Sheets(s_info['name'])
@@ -644,24 +695,36 @@ def generate_export_files_in_memory(file_stream):
                     ws.PageSetup.FitToPagesWide = 1
                     ws.PageSetup.FitToPagesTall = 1
                     ws.PageSetup.CenterHorizontally = True
-                    
+
                     out_name = f"{s_info['base_title']}{today_mmdd}.pdf"
                     temp_pdf_path = os.path.join(tempfile.gettempdir(), out_name)
-                    
+
                     ws.ExportAsFixedFormat(0, temp_pdf_path, IgnorePrintAreas=False)
-                    
+
                     with open(temp_pdf_path, "rb") as f:
                         results.append({"name": out_name, "data": f.read(), "type": "pdf"})
                     os.remove(temp_pdf_path)
                     logs.append(f"   ✅ 成功生成 PDF: {out_name}")
                 except Exception as e:
                     logs.append(f"   ⚠️ 跳过 {s_info['name']}: {str(e)}")
-                    
-            wb.Close(SaveChanges=False)
-            app.Quit()
         except Exception as e:
             logs.append(f"❌ PDF 引擎调用失败: {str(e)}")
         finally:
+            if wb is not None:
+                try:
+                    wb.Close(SaveChanges=False)
+                except Exception:
+                    pass
+            if app is not None:
+                try:
+                    app.Quit()
+                except Exception:
+                    pass
+            if coinit_done and pythoncom is not None:
+                try:
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
             if os.path.exists(temp_excel_path):
                 os.remove(temp_excel_path)
                 
@@ -709,7 +772,6 @@ def process_credit_report(uploaded_file):
     sys_name = platform.system()
     env_msg = f"当前环境: {sys_name} " + ("(原生支持 PDF 导出)" if sys_name == 'Windows' else "(云端环境，将生成高清预览图替代 PDF)")
     
-    kill_excel_processes()
     file_stream = io.BytesIO(uploaded_file.getvalue())
     
     word_bytes, word_text_dict, word_logs = generate_word_in_memory(file_stream)
@@ -717,7 +779,5 @@ def process_credit_report(uploaded_file):
     
     export_files, export_logs = generate_export_files_in_memory(file_stream)
     logs.extend(export_logs)
-    
-    kill_excel_processes()
     
     return word_bytes, word_text_dict, export_files, logs, env_msg

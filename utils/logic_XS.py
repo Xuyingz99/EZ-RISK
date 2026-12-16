@@ -2,11 +2,13 @@ import pandas as pd
 import os
 import glob
 import io
+from pathlib import Path
 import numpy as np
 import warnings
 import re
 import datetime
 from decimal import Decimal, ROUND_HALF_UP
+import streamlit as st
 
 from docx import Document
 from docx.shared import Pt, Cm, RGBColor
@@ -62,10 +64,14 @@ def _normalize_brackets(text):
     text = text.replace('《', '<').replace('》', '>')
     return text.strip()
 
-def locate_header_and_read(file_stream, key_columns):
+def locate_header_and_read(file_stream, key_columns, excel_file=None, df_raw=None):
     try:
-        file_stream.seek(0)
-        df_raw = pd.read_excel(file_stream, header=None, nrows=200)
+        if df_raw is None:
+            if excel_file is not None:
+                df_raw = excel_file.parse(header=None, nrows=200)
+            else:
+                file_stream.seek(0)
+                df_raw = pd.read_excel(file_stream, header=None, nrows=200)
         header_row_index = -1
         
         for i, row in df_raw.iterrows():
@@ -78,8 +84,11 @@ def locate_header_and_read(file_stream, key_columns):
         if header_row_index == -1:
             return None
 
-        file_stream.seek(0)
-        df = pd.read_excel(file_stream, header=header_row_index)
+        if excel_file is not None:
+            df = excel_file.parse(header=header_row_index)
+        else:
+            file_stream.seek(0)
+            df = pd.read_excel(file_stream, header=header_row_index)
         
         df.columns = [_normalize_col_name(c) for c in df.columns]
         
@@ -157,20 +166,9 @@ def process_variety_logic(df):
 
     return df
 
-def get_customer_mappings():
-    base_dir = os.getcwd()
-    search_pattern = os.path.join(base_dir, "**", "*.xlsx")
-    files = glob.glob(search_pattern, recursive=True)
-    mapping_file = None
-    for f in files:
-        filename = os.path.basename(f)
-        if "客户关系清单" in filename and not filename.startswith("~$"):
-            mapping_file = f
-            break
-            
-    if not mapping_file:
-        return {}, {}, {}, {}
-
+@st.cache_data(show_spinner=False)
+def _load_customer_mappings_cached(mapping_file: str, mtime: float):
+    """按文件路径与修改时间缓存客户关系映射表，热更新后 mtime 变化会自动刷新缓存。"""
     try:
         df_total = pd.read_excel(mapping_file, sheet_name='总')
         df_total.columns = df_total.columns.astype(str).str.strip().str.replace('\n', '').str.replace('\r', '')
@@ -194,6 +192,30 @@ def get_customer_mappings():
         }
 
         return group_map, internal_company_map, group_map_normalized, internal_company_map_normalized
+    except Exception:
+        return {}, {}, {}, {}
+
+
+def get_customer_mappings():
+    root_candidate = Path(__file__).resolve().parent.parent / "客户关系清单.xlsx"
+    mapping_file = str(root_candidate) if root_candidate.exists() else None
+
+    if mapping_file is None:
+        base_dir = os.getcwd()
+        search_pattern = os.path.join(base_dir, "**", "*.xlsx")
+        files = glob.glob(search_pattern, recursive=True)
+        for f in files:
+            filename = os.path.basename(f)
+            if "客户关系清单" in filename and not filename.startswith("~$"):
+                mapping_file = f
+                break
+
+    if not mapping_file:
+        return {}, {}, {}, {}
+
+    try:
+        mtime = os.path.getmtime(mapping_file)
+        return _load_customer_mappings_cached(mapping_file, mtime)
     except Exception:
         return {}, {}, {}, {}
 
@@ -1309,81 +1331,95 @@ def process_overdue_sales(uploaded_files, need_report=False):
     batch_indicator_columns = [f"逾期天数{roman}" for roman in ['I', 'II', 'III', 'IV', 'V', 'VI']]
 
     # ==========================================
-    # 智能分类：将上传文件自动分为 batch_files 和 once_files
+    # 智能分类：将上传文件自动分为 batch_files 和 once_files（每文件仅打开一次 ExcelFile）
     # ==========================================
     batch_files = []
     once_files = []
+    opened_excel_files = []
 
-    for f in uploaded_files:
-        # Step 1: 文件名初筛 —— 检查文件名中是否包含"分批次"或"一次性"关键字
-        fname = f.name if hasattr(f, 'name') else ''
-        filename_is_batch = '分批次' in fname
-        filename_is_once = '一次性' in fname
+    try:
+        for f in uploaded_files:
+            # Step 1: 文件名初筛 —— 检查文件名中是否包含"分批次"或"一次性"关键字
+            fname = f.name if hasattr(f, 'name') else ''
+            filename_is_batch = '分批次' in fname
+            filename_is_once = '一次性' in fname
 
-        # Step 2: 表头校验定性 —— 读取标题行，检查是否包含分批次的特定列名
-        # （逾期天数I, 逾期天数II, ... 逾期天数VI）
-        header_is_batch = False
-        try:
-            f.seek(0)
-            df_head = pd.read_excel(f, header=None, nrows=5)
-            # 遍历前5行，查找包含分批标志列的标题行
-            for i, row in df_head.iterrows():
-                row_values = [_normalize_col_name(x) for x in row.values if pd.notna(x)]
-                row_text = ' '.join(row_values)
-                # 检查是否同时包含多个分批标志列（至少命中2个即判定为分批次）
-                match_count = sum(1 for col in batch_indicator_columns if col in row_text)
-                if match_count >= 2:
-                    header_is_batch = True
-                    break
-        except Exception:
-            pass
+            # Step 2: 表头校验定性 —— 读取一次前 200 行，同时复用于后续标题行定位
+            header_is_batch = False
+            xl = None
+            df_raw_200 = None
+            try:
+                f.seek(0)
+                xl = pd.ExcelFile(f)
+                opened_excel_files.append(xl)
+                df_raw_200 = xl.parse(header=None, nrows=200)
+                df_head = df_raw_200.iloc[:5]
+                # 遍历前5行，查找包含分批标志列的标题行
+                for i, row in df_head.iterrows():
+                    row_values = [_normalize_col_name(x) for x in row.values if pd.notna(x)]
+                    row_text = ' '.join(row_values)
+                    # 检查是否同时包含多个分批标志列（至少命中2个即判定为分批次）
+                    match_count = sum(1 for col in batch_indicator_columns if col in row_text)
+                    if match_count >= 2:
+                        header_is_batch = True
+                        break
+            except Exception:
+                pass
 
-        # 优先级原则：表头内容 > 文件名关键字
-        # 如果表头包含分批标志列，则绝对锁定为分批次文件
-        if header_is_batch:
-            batch_files.append(f)
-            logs.append(f"📎 {fname} → 识别为【分批次】文件（表头含逾期天数I-VI列）")
-        # 如果文件名明确标注"分批次"，归入分批次
-        elif filename_is_batch:
-            batch_files.append(f)
-            logs.append(f"📎 {fname} → 识别为【分批次】文件（文件名匹配）")
-        # 如果文件名明确标注"一次性"，归入一次性
-        elif filename_is_once:
-            once_files.append(f)
-            logs.append(f"📎 {fname} → 识别为【一次性】文件（文件名匹配）")
-        # 默认归入一次性（不含分批次标志列且文件名无明确标注）
-        else:
-            once_files.append(f)
-            logs.append(f"📎 {fname} → 识别为【一次性】文件（默认归类）")
+            file_entry = (f, xl, df_raw_200)
 
-    # ==========================================
-    # 以下为原有的分批次/一次性分别处理逻辑（保持不变）
-    # ==========================================
-    df_batch = pd.DataFrame()
-    if batch_files:
-        df_list = []
-        for f in batch_files:
-            temp = locate_header_and_read(f, header_keywords)
-            if temp is not None: df_list.append(temp)
-        if df_list:
-            temp_combined = pd.concat(df_list, ignore_index=True).drop_duplicates()
-            df_batch = process_basic_columns(temp_combined, date_columns, all_numeric_columns, special_int_columns)
-            col_map = {_normalize_col_name(c): c for c in df_batch.columns}
-            calc_cols = [col_map[_normalize_col_name(c)] for c in special_int_columns if _normalize_col_name(c) in col_map]
-            df_batch['逾期天数'] = df_batch[calc_cols].max(axis=1).fillna(0) if calc_cols else 0
-            df_batch['_Data_Source'] = 'batch'
+            # 优先级原则：表头内容 > 文件名关键字
+            # 如果表头包含分批标志列，则绝对锁定为分批次文件
+            if header_is_batch:
+                batch_files.append(file_entry)
+                logs.append(f"📎 {fname} → 识别为【分批次】文件（表头含逾期天数I-VI列）")
+            # 如果文件名明确标注"分批次"，归入分批次
+            elif filename_is_batch:
+                batch_files.append(file_entry)
+                logs.append(f"📎 {fname} → 识别为【分批次】文件（文件名匹配）")
+            # 如果文件名明确标注"一次性"，归入一次性
+            elif filename_is_once:
+                once_files.append(file_entry)
+                logs.append(f"📎 {fname} → 识别为【一次性】文件（文件名匹配）")
+            # 默认归入一次性（不含分批次标志列且文件名无明确标注）
+            else:
+                once_files.append(file_entry)
+                logs.append(f"📎 {fname} → 识别为【一次性】文件（默认归类）")
 
-    df_once = pd.DataFrame()
-    if once_files:
-        df_list = []
-        for f in once_files:
-            temp = locate_header_and_read(f, header_keywords)
-            if temp is not None: df_list.append(temp)
-        if df_list:
-            temp_combined = pd.concat(df_list, ignore_index=True).drop_duplicates()
-            df_once = process_basic_columns(temp_combined, date_columns, all_numeric_columns)
-            if '逾期天数' not in df_once.columns: df_once['逾期天数'] = 0
-            df_once['_Data_Source'] = 'once'
+        # ==========================================
+        # 以下为原有的分批次/一次性分别处理逻辑（保持不变）
+        # ==========================================
+        df_batch = pd.DataFrame()
+        if batch_files:
+            df_list = []
+            for f, xl, df_raw_200 in batch_files:
+                temp = locate_header_and_read(f, header_keywords, excel_file=xl, df_raw=df_raw_200)
+                if temp is not None: df_list.append(temp)
+            if df_list:
+                temp_combined = pd.concat(df_list, ignore_index=True).drop_duplicates()
+                df_batch = process_basic_columns(temp_combined, date_columns, all_numeric_columns, special_int_columns)
+                col_map = {_normalize_col_name(c): c for c in df_batch.columns}
+                calc_cols = [col_map[_normalize_col_name(c)] for c in special_int_columns if _normalize_col_name(c) in col_map]
+                df_batch['逾期天数'] = df_batch[calc_cols].max(axis=1).fillna(0) if calc_cols else 0
+                df_batch['_Data_Source'] = 'batch'
+
+        df_once = pd.DataFrame()
+        if once_files:
+            df_list = []
+            for f, xl, df_raw_200 in once_files:
+                temp = locate_header_and_read(f, header_keywords, excel_file=xl, df_raw=df_raw_200)
+                if temp is not None: df_list.append(temp)
+            if df_list:
+                temp_combined = pd.concat(df_list, ignore_index=True).drop_duplicates()
+                df_once = process_basic_columns(temp_combined, date_columns, all_numeric_columns)
+                if '逾期天数' not in df_once.columns: df_once['逾期天数'] = 0
+                df_once['_Data_Source'] = 'once'
+    finally:
+        for xl in opened_excel_files:
+            try:
+                xl.close()
+            except Exception:
+                pass
 
     if df_batch.empty and df_once.empty:
         return None, None, None, ["❌ 未能从上传的文件中读取到有效数据，请检查文件格式。"]

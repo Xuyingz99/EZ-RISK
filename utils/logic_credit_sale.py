@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-逾期赊销周报自动化处理 — CTMR Web 模块
+逾期赊销周报自动化处理 — EZ-RISK Web 模块
 从 RP.PY 移植并适配 BytesIO 内存流处理
 """
 import io
@@ -317,7 +317,8 @@ def _generate_weekly_credit_report(daily_bytes_io, overdue_bytes_io,
                                     updated_summary_io, g_value_map, all_k_values,
                                     existing_l_values, ext_data, target_row_balance,
                                     overdue_contracts, actual_only_contracts,
-                                    actual_count, actual_amount_wan):
+                                    actual_count, actual_amount_wan,
+                                    wb_daily_data=None):
     """在内存中生成完整的逾期赊销周报 Word 文档，返回 BytesIO。
     overdue_contracts / actual_count 等由主函数步骤1传入，避免重复解析Excel。"""
     today = date.today()
@@ -398,8 +399,6 @@ def _generate_weekly_credit_report(daily_bytes_io, overdue_bytes_io,
             g_values.append(gv)
     total_rows_g = target_row_b - 5 + 1
     g_avg = sum(g_values) / total_rows_g if total_rows_g > 0 else 0.0
-
-    wb_summary_r.close()
 
     # --- 计算环比/同比 ---
     k_change = k_latest - k_prev
@@ -761,10 +760,8 @@ def _generate_weekly_credit_report(daily_bytes_io, overdue_bytes_io,
     rate = float(ext_data.get('N4', 0.0))
     target_d = int(ext_data.get('target_row_d', 0))
 
-    # prev_val2 从更新后的赊销外部余额读取（updated_summary_io 含 Step2C 写入）
-    updated_summary_io.seek(0)
-    wb_ext2 = openpyxl.load_workbook(io.BytesIO(updated_summary_io.read()), data_only=True)
-    ws_ext_d = wb_ext2['赊销外部余额']
+    # prev_val2 从更新后的赊销外部余额读取（复用 wb_summary_r，避免重复反序列化）
+    ws_ext_d = wb_summary_r['赊销外部余额']
     prev_val2 = 0.0
     if target_d > 3:
         for r in range(target_d - 1, 2, -1):
@@ -774,7 +771,7 @@ def _generate_weekly_credit_report(daily_bytes_io, overdue_bytes_io,
                 break
     diff2 = val2 - prev_val2
     pct2 = calc_pct_change(val2, prev_val2)
-    wb_ext2.close()
+    wb_summary_r.close()
 
     v1 = int(round(val1))
     d1 = int(round(abs(diff1)))
@@ -809,16 +806,20 @@ def _generate_weekly_credit_report(daily_bytes_io, overdue_bytes_io,
     # ==================== 经营部赊销结构表 ====================
     doc.add_paragraph()
     p_tbl_title = doc.add_paragraph('经营部赊销结构表', style='TableTitle')
-    daily_bytes_io.seek(0)
-    wb_dept = openpyxl.load_workbook(io.BytesIO(daily_bytes_io.read()), data_only=True)
-    ws_dept = wb_dept['经营部']
+    if wb_daily_data is not None:
+        ws_dept = wb_daily_data['经营部']
+    else:
+        daily_bytes_io.seek(0)
+        wb_dept = openpyxl.load_workbook(io.BytesIO(daily_bytes_io.read()), data_only=True)
+        ws_dept = wb_dept['经营部']
     dept_data = []
     for r in range(2, 8):
         row_vals = []
         for c in range(1, 11):
             row_vals.append(ws_dept.cell(row=r, column=c).value)
         dept_data.append(row_vals)
-    wb_dept.close()
+    if wb_daily_data is None:
+        wb_dept.close()
 
     COL_WIDTHS_T3 = [1.2, 1.6, 2, 1.5, 2, 1.5, 1.5, 2, 1.5, 1.5]
     table3 = doc.add_table(rows=7, cols=10)
@@ -905,16 +906,17 @@ def process_credit_sale(uploaded_files):
         logs.append(f"❌ 缺少必要文件: {', '.join(missing)}。请上传包含对应关键词的3个Excel文件。")
         return None, None, logs
 
+    wb_daily_data = None
     try:
         daily_bytes = file_daily[1]
         overdue_bytes = file_overdue[1]
         summary_bytes_raw = file_summary[1]
 
         # ============================================================
-        # 步骤 1：处理赊销明细
+        # 步骤 1：处理赊销明细（单次加载 wb_daily_data 供全流程复用）
         # ============================================================
-        wb_daily = openpyxl.load_workbook(io.BytesIO(daily_bytes), read_only=True, data_only=True)
-        ws_detail = wb_daily['赊销明细']
+        wb_daily_data = openpyxl.load_workbook(io.BytesIO(daily_bytes), data_only=True)
+        ws_detail = wb_daily_data['赊销明细']
 
         header_row_idx = None
         header_col_map = {}
@@ -935,7 +937,6 @@ def process_credit_sale(uploaded_files):
             header_search_row += 1
 
         if header_row_idx is None:
-            wb_daily.close()
             logs.append("❌ 未能在'赊销明细'表单中找到标题行。")
             return None, None, logs
 
@@ -966,7 +967,6 @@ def process_credit_sale(uploaded_files):
         col_balance = all_col_map.get("期末赊销余额")
 
         if col_overdue_class is None:
-            wb_daily.close()
             logs.append("❌ 未找到'逾期分类'列。")
             return None, None, logs
 
@@ -1010,11 +1010,8 @@ def process_credit_sale(uploaded_files):
             row_days = sum(parse_number(d) for d in days)
             total_overdue_amount += row_amount
 
-        wb_daily.close()
-
-        # --- 提取逾期合同明细（复用步骤1已定位的标题行与列索引，避免 Word 函数重复解析）---
-        wb_daily_detail = openpyxl.load_workbook(io.BytesIO(daily_bytes), data_only=True)
-        ws_detail2 = wb_daily_detail['赊销明细']
+        # --- 提取逾期合同明细（直接复用 wb_daily_data['赊销明细']，零重复加载）---
+        ws_detail2 = ws_detail
 
         # 复用步骤1的 all_col_map 定位辅助列（与步骤1完全一致的标题行）
         _col_customer_d = all_col_map.get('客户名称', None)
@@ -1101,7 +1098,6 @@ def process_credit_sale(uploaded_files):
 
         _actual_count = len(actual_only_contracts_all)
         _actual_amount_wan = sum(format_amount_wan(c['actual_amount']) for c in overdue_contracts_all)
-        wb_daily_detail.close()
 
         # ============================================================
         # 步骤 2：写入赊销数据汇总
@@ -1378,18 +1374,16 @@ def process_credit_sale(uploaded_files):
             ws_overdue.cell(row=5, column=17).value = q5_val
             ws_overdue.cell(row=5, column=17).font = FONT_RED_BOLD
 
-        # 2C. 赊销外部余额
-        daily_bytes_io = io.BytesIO(daily_bytes)
-        wb_daily_2c = openpyxl.load_workbook(daily_bytes_io, data_only=True)
-        ws_quota = wb_daily_2c['额度']
+        # 2C. 赊销外部余额（直接复用 wb_daily_data，零重复加载）
+        ws_quota = wb_daily_data['额度']
         val_M4 = safe_float(ws_quota.cell(row=4, column=13).value) or 0.0
         val_M6 = safe_float(ws_quota.cell(row=6, column=13).value) or 0.0
         val_M5 = safe_float(ws_quota.cell(row=5, column=13).value) or 0.0
         val_N4 = safe_float(ws_quota.cell(row=4, column=14).value) or 0.0
 
         haida_sum_wan = 0.0
-        if '海大' in wb_daily_2c.sheetnames:
-            ws_haida = wb_daily_2c['海大']
+        if '海大' in wb_daily_data.sheetnames:
+            ws_haida = wb_daily_data['海大']
             HAIDA_REF = ["客户名称", "合同数量", "期末赊销余额", "赊销天数", "授信类型"]
             haida_header = None
             haida_balance_col = None
@@ -1413,7 +1407,6 @@ def process_credit_sale(uploaded_files):
                     if bv is not None:
                         haida_sum += bv
             haida_sum_wan = haida_sum / 10000.0
-        wb_daily_2c.close()
 
         ws_external = wb_summary['赊销外部余额']
         target_row_d = None
@@ -1460,7 +1453,8 @@ def process_credit_sale(uploaded_files):
             updated_summary_io, g_value_map, all_k_values,
             existing_l_values, ext_data, target_row_balance,
             overdue_contracts_all, actual_only_contracts_all,
-            _actual_count, _actual_amount_wan)
+            _actual_count, _actual_amount_wan,
+            wb_daily_data=wb_daily_data)
 
         logs.append("✅ 逾期赊销周报处理完成。")
         return excel_bytes, docx_bytes, logs
@@ -1470,3 +1464,9 @@ def process_credit_sale(uploaded_files):
         logs.append(f"❌ 处理失败: {str(e)}")
         logs.append(traceback.format_exc())
         return None, None, logs
+    finally:
+        if wb_daily_data is not None:
+            try:
+                wb_daily_data.close()
+            except Exception:
+                pass

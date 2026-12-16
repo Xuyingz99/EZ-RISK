@@ -29,6 +29,7 @@ st.set_page_config(
 _STATIC_DIR = Path(__file__).parent / "static"
 _MIME_TYPES = {".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp", ".ttf": "font/ttf"}
 
+@st.cache_data(show_spinner=False)
 def _data_uri(filename):
     path = _STATIC_DIR / filename
     return f"data:{_MIME_TYPES[path.suffix]};base64," + base64.b64encode(path.read_bytes()).decode()
@@ -410,8 +411,9 @@ def core_data_update_modal():
     """, unsafe_allow_html=True)
 
     pwd = st.text_input("Admin", type="password", placeholder="请输入通行证以解锁上传区...", label_visibility="collapsed")
+    admin_pwd = _safe_get_secret("ADMIN_PASSWORD", "xuyingzhe") or "xuyingzhe"
 
-    if pwd == "xuyingzhe":
+    if pwd == admin_pwd:
         st.success("✅ 身份验证通过")
 
         # --- 下载现有客户关系清单（云端 API + 本地仓库文件双通道兜底） ---
@@ -546,8 +548,9 @@ def usage_stats_modal():
     card_border = st.session_state.get("card_border", "#c4b89e")
 
     pwd = st.text_input("StatsAdmin", type="password", placeholder="请输入通行证以查看终端统计...", label_visibility="collapsed")
+    admin_pwd = _safe_get_secret("ADMIN_PASSWORD", "xuyingzhe") or "xuyingzhe"
 
-    if pwd == "xuyingzhe":
+    if pwd == admin_pwd:
         st.success("✅ 身份验证通过")
 
         total_visits, usage_stats, _ = get_dashboard_stats(list(MODULE_LABELS.keys()))
@@ -1404,7 +1407,7 @@ def main():
                 <div class="info-title">⚠️ 注意事项</div>
                 <div style="margin-left: 2px;">
                     <div>请同时上传以下3个Excel文件（文件名需含对应关键词）</div>
-                    <div style="margin-top: 4px;"><b>1. 赊销日报表</b>（含赊销明细/额度/海大/经营部表单）、逾期明细汇总表</b>（含2026年汇总表单）— 需确保相应表单数据已更新</div>
+                    <div style="margin-top: 4px;"><b>1. 赊销日报表</b>（含赊销明细/额度/海大/经营部表单）、<b>逾期明细汇总表</b>（含2026年汇总表单）— 需确保相应表单数据已更新</div>
                     <div style="margin-top: 4px;"><b>2. 赊销数据汇总</b>（含周赊销余额对比/周逾期赊销对比/赊销外部余额）— 可自动更新，建议上传前检查历史数据</div>
                     <div style="margin-top: 4px; color: #725d42;">📌 逾期分类列须含"A"及"实际已逾期"方可识别为当期逾期合同；含"曾逾期"则为历史逾期</div>
                 </div>
