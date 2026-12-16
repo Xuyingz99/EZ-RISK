@@ -879,9 +879,9 @@ def _classify_init_margin_files(files):
 
 
 def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
-    """挂载零侵入冬日飘雪 Canvas 控制器（自动待机 10s / 常驻飘雪 / 关闭）"""
+    """挂载零侵入冬日结冰与飘雪引擎（父窗口原生作用域执行，彻底避免 iframe 卸载导致定时器失效）"""
     mode_map = {
-        "自动待机(10s)": "auto",
+        "自动待机(5s)": "auto",
         "常驻飘雪": "always",
         "关闭": "off",
     }
@@ -892,292 +892,353 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
         f"""
         <script>
         (function() {{
-            const win = window.parent;
-            const doc = win.document;
-            if (!doc || !doc.body) return;
+            const parentWin = window.parent;
+            const parentDoc = parentWin.document;
+            if (!parentDoc || !parentDoc.body || !parentDoc.head) return;
 
-            const CONFIG = {{
+            const NEXT_CFG = {{
                 mode: "{mode}",
                 theme: "{theme_tone}",
-                idleMs: 10000
+                idleMs: 5000
             }};
 
-            // 若控制器已存在，仅更新模式与主题配置并立即同步状态（防 rerun 重复绑定）
-            if (win.__EZRISK_SNOW__) {{
-                win.__EZRISK_SNOW__.updateConfig(CONFIG);
-                return;
-            }}
+            // 将引擎脚本直接注入父窗口 head 原生执行，防止 Streamlit rerun 销毁子 iframe 时冻结定时器与 rAF
+            if (!parentWin.__EZRISK_SNOW_ENGINE_LOADED__) {{
+                const engineScript = parentDoc.createElement("script");
+                engineScript.id = "ezrisk-snow-engine-script";
+                engineScript.textContent = `
+                (function() {{
+                    const win = window;
+                    const doc = document;
+                    win.__EZRISK_SNOW_ENGINE_LOADED__ = true;
 
-            const VIGNETTE_ID = "ezrisk-snow-vignette";
-            const CANVAS_ID = "ezrisk-snow-canvas";
+                    const FROST_ID = "ezrisk-snow-vignette";
+                    const CANVAS_ID = "ezrisk-snow-canvas";
 
-            let vignette = doc.getElementById(VIGNETTE_ID);
-            if (!vignette) {{
-                vignette = doc.createElement("div");
-                vignette.id = VIGNETTE_ID;
-                Object.assign(vignette.style, {{
-                    position: "fixed",
-                    inset: "0",
-                    width: "100vw",
-                    height: "100vh",
-                    pointerEvents: "none",
-                    zIndex: "9989",
-                    opacity: "0",
-                    transition: "opacity 1.2s ease"
-                }});
-                doc.body.appendChild(vignette);
-            }}
+                    // 四角冰晶霜花 SVG 装饰（双色描边，在暖米色海岛与浅蓝海滩底色上均清晰可见）
+                    const cornerSvg = '<svg viewBox="0 0 180 180" width="180" height="180" xmlns="http://www.w3.org/2000/svg" style="opacity:0.88;filter:drop-shadow(0 0 6px rgba(92,168,218,0.65));">'
+                        + '<g stroke="rgba(255,255,255,0.95)" stroke-width="2.2" stroke-linecap="round" fill="none">'
+                        + '<path d="M2,2 L125,22 M32,7 L58,34 M68,13 L96,42 M2,2 L22,125 M7,32 L34,58 M13,68 L42,96"/>'
+                        + '<path d="M2,2 L92,92 M28,28 L56,18 M28,28 L18,56 M55,55 L82,46 M55,55 L46,82"/>'
+                        + '<path d="M4,4 L145,52 M48,20 L74,8 M88,34 L112,20 M4,4 L52,145 M20,48 L8,74 M34,88 L20,112" stroke="rgba(165,218,248,0.85)" stroke-width="1.5"/>'
+                        + '<circle cx="92" cy="92" r="2.8" fill="rgba(255,255,255,0.95)"/>'
+                        + '<circle cx="125" cy="22" r="2.4" fill="rgba(210,240,255,0.95)"/>'
+                        + '<circle cx="22" cy="125" r="2.4" fill="rgba(210,240,255,0.95)"/>'
+                        + '</g></svg>';
 
-            let canvas = doc.getElementById(CANVAS_ID);
-            if (!canvas) {{
-                canvas = doc.createElement("canvas");
-                canvas.id = CANVAS_ID;
-                Object.assign(canvas.style, {{
-                    position: "fixed",
-                    inset: "0",
-                    width: "100vw",
-                    height: "100vh",
-                    pointerEvents: "none",
-                    zIndex: "9990",
-                    opacity: "0",
-                    transition: "opacity 1.2s ease"
-                }});
-                doc.body.appendChild(canvas);
-            }}
-
-            const ctx = canvas.getContext("2d");
-            let width = 0;
-            let height = 0;
-            let dpr = 1;
-            let flakes = [];
-            let rafId = null;
-            let idleTimer = null;
-            let fadeOutTimer = null;
-            let active = false;
-            let currentConfig = Object.assign({{}}, CONFIG);
-
-            function applyThemeStyle() {{
-                if (currentConfig.theme === "warm") {{
-                    vignette.style.background =
-                        "radial-gradient(ellipse at center, transparent 58%, rgba(89, 193, 154, 0.08) 85%, rgba(210, 186, 153, 0.15) 100%)";
-                }} else {{
-                    vignette.style.background =
-                        "radial-gradient(ellipse at center, transparent 58%, rgba(106, 196, 217, 0.10) 85%, rgba(74, 158, 175, 0.16) 100%)";
-                }}
-            }}
-
-            function resize() {{
-                dpr = Math.min(win.devicePixelRatio || 1, 2);
-                width = win.innerWidth;
-                height = win.innerHeight;
-                canvas.width = Math.floor(width * dpr);
-                canvas.height = Math.floor(height * dpr);
-                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            }}
-
-            function createFlake(randomY) {{
-                const r = Math.random();
-                // 三层景深：远景微粒(45%) / 中景雪团(40%) / 近景六角冰晶(15%)
-                const layer = r < 0.45 ? 0 : (r < 0.85 ? 1 : 2);
-                const radius = layer === 0 ? (1.4 + Math.random() * 1.4)
-                             : layer === 1 ? (2.6 + Math.random() * 2.0)
-                             : (5.0 + Math.random() * 2.8);
-                return {{
-                    layer: layer,
-                    x: Math.random() * width,
-                    y: randomY ? Math.random() * height : -16,
-                    r: radius,
-                    vy: layer === 0 ? (0.45 + Math.random() * 0.45)
-                      : layer === 1 ? (0.8 + Math.random() * 0.7)
-                      : (1.1 + Math.random() * 0.8),
-                    swayAmp: layer === 0 ? 0.25 : (layer === 1 ? 0.55 : 0.85),
-                    swayFreq: 0.008 + Math.random() * 0.012,
-                    phase: Math.random() * Math.PI * 2,
-                    angle: Math.random() * Math.PI * 2,
-                    spin: (Math.random() - 0.5) * 0.018,
-                    alpha: layer === 0 ? (0.52 + Math.random() * 0.25)
-                         : layer === 1 ? (0.72 + Math.random() * 0.22)
-                         : (0.82 + Math.random() * 0.16)
-                }};
-            }}
-
-            function initFlakes() {{
-                const count = 52;
-                flakes = [];
-                for (let i = 0; i < count; i++) {{
-                    flakes.push(createFlake(true));
-                }}
-            }}
-
-            function drawCrystal(x, y, radius, angle) {{
-                ctx.save();
-                ctx.translate(x, y);
-                ctx.rotate(angle);
-                ctx.beginPath();
-                for (let i = 0; i < 6; i++) {{
-                    const theta = (Math.PI / 3) * i;
-                    const cos = Math.cos(theta);
-                    const sin = Math.sin(theta);
-                    ctx.moveTo(0, 0);
-                    ctx.lineTo(cos * radius, sin * radius);
-                    const bx = cos * radius * 0.58;
-                    const by = sin * radius * 0.58;
-                    const bLen = radius * 0.28;
-                    ctx.moveTo(bx, by);
-                    ctx.lineTo(bx + Math.cos(theta + 0.55) * bLen, by + Math.sin(theta + 0.55) * bLen);
-                    ctx.moveTo(bx, by);
-                    ctx.lineTo(bx + Math.cos(theta - 0.55) * bLen, by + Math.sin(theta - 0.55) * bLen);
-                }}
-                ctx.stroke();
-                ctx.restore();
-            }}
-
-            function tick() {{
-                if (!active || doc.hidden) {{
-                    rafId = null;
-                    return;
-                }}
-                ctx.clearRect(0, 0, width, height);
-
-                const shadowColor = currentConfig.theme === "warm"
-                    ? "rgba(67, 158, 124, 0.42)"
-                    : "rgba(74, 158, 175, 0.45)";
-
-                for (let i = 0; i < flakes.length; i++) {{
-                    const f = flakes[i];
-                    f.phase += f.swayFreq;
-                    f.x += Math.sin(f.phase) * f.swayAmp;
-                    f.y += f.vy;
-                    f.angle += f.spin;
-
-                    if (f.y > height + 18) {{
-                        flakes[i] = createFlake(false);
-                        continue;
+                    let frost = doc.getElementById(FROST_ID);
+                    if (!frost) {{
+                        frost = doc.createElement("div");
+                        frost.id = FROST_ID;
+                        Object.assign(frost.style, {{
+                            position: "fixed",
+                            inset: "0",
+                            width: "100vw",
+                            height: "100vh",
+                            pointerEvents: "none",
+                            zIndex: "9989",
+                            opacity: "0",
+                            transition: "opacity 0.9s ease"
+                        }});
+                        doc.body.appendChild(frost);
                     }}
-                    if (f.x < -18) f.x = width + 16;
-                    if (f.x > width + 18) f.x = -16;
+                    if (!frost.dataset.frostV2) {{
+                        frost.dataset.frostV2 = "1";
+                        frost.innerHTML =
+                            '<div style="position:absolute;top:0;left:0;">' + cornerSvg + '</div>'
+                            + '<div style="position:absolute;top:0;right:0;transform:scaleX(-1);">' + cornerSvg + '</div>'
+                            + '<div style="position:absolute;bottom:0;left:0;transform:scaleY(-1);">' + cornerSvg + '</div>'
+                            + '<div style="position:absolute;bottom:0;right:0;transform:scale(-1,-1);">' + cornerSvg + '</div>';
+                    }}
 
-                    ctx.save();
-                    ctx.globalAlpha = f.alpha;
-                    ctx.shadowColor = shadowColor;
-                    ctx.shadowBlur = f.layer === 0 ? 3 : 6;
-                    if (f.layer === 2) {{
-                        ctx.strokeStyle = "rgba(255, 255, 255, 0.96)";
-                        ctx.lineWidth = 1.35;
-                        ctx.lineCap = "round";
-                        drawCrystal(f.x, f.y, f.r, f.angle);
-                    }} else {{
-                        ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+                    let canvas = doc.getElementById(CANVAS_ID);
+                    if (!canvas) {{
+                        canvas = doc.createElement("canvas");
+                        canvas.id = CANVAS_ID;
+                        Object.assign(canvas.style, {{
+                            position: "fixed",
+                            inset: "0",
+                            width: "100vw",
+                            height: "100vh",
+                            pointerEvents: "none",
+                            zIndex: "9990",
+                            opacity: "0",
+                            transition: "opacity 0.9s ease"
+                        }});
+                        doc.body.appendChild(canvas);
+                    }}
+
+                    const ctx = canvas.getContext("2d");
+                    let width = 0, height = 0, dpr = 1;
+                    let flakes = [];
+                    let rafId = null;
+                    let idleTimer = null;
+                    let fadeOutTimer = null;
+                    let active = false;
+                    let cfg = {{ mode: "auto", theme: "warm", idleMs: 5000 }};
+
+                    function applyFrostStyle() {{
+                        // 明显但通透的屏幕边缘冰封凝霜质感（内层高光白霜 + 外层冰川蓝冷雾暗角）
+                        if (cfg.theme === "warm") {{
+                            frost.style.background =
+                                "radial-gradient(ellipse at center, transparent 44%, rgba(168, 218, 245, 0.22) 75%, rgba(98, 172, 222, 0.46) 100%)";
+                            frost.style.boxShadow =
+                                "inset 0 0 115px 30px rgba(118, 188, 232, 0.48), inset 0 0 38px 10px rgba(230, 247, 255, 0.85), inset 0 0 8px 2px rgba(255, 255, 255, 0.96)";
+                        }} else {{
+                            frost.style.background =
+                                "radial-gradient(ellipse at center, transparent 44%, rgba(155, 212, 245, 0.25) 75%, rgba(82, 160, 216, 0.50) 100%)";
+                            frost.style.boxShadow =
+                                "inset 0 0 120px 32px rgba(102, 178, 228, 0.52), inset 0 0 40px 10px rgba(235, 249, 255, 0.88), inset 0 0 8px 2px rgba(255, 255, 255, 0.98)";
+                        }}
+                    }}
+
+                    function resize() {{
+                        dpr = Math.min(win.devicePixelRatio || 1, 2);
+                        width = win.innerWidth || 1280;
+                        height = win.innerHeight || 800;
+                        canvas.width = Math.floor(width * dpr);
+                        canvas.height = Math.floor(height * dpr);
+                        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                    }}
+
+                    function createFlake(randomY) {{
+                        const r = Math.random();
+                        // 三层景深：远景冰粒(38%) / 中景立体雪团(40%) / 近景六角冰晶雪花(22%)
+                        const layer = r < 0.38 ? 0 : (r < 0.78 ? 1 : 2);
+                        const radius = layer === 0 ? (2.0 + Math.random() * 1.6)
+                                     : layer === 1 ? (3.5 + Math.random() * 2.4)
+                                     : (6.8 + Math.random() * 3.8);
+                        return {{
+                            layer: layer,
+                            x: Math.random() * width,
+                            y: randomY ? Math.random() * height : -20,
+                            r: radius,
+                            vy: layer === 0 ? (0.55 + Math.random() * 0.45)
+                              : layer === 1 ? (0.9 + Math.random() * 0.7)
+                              : (1.25 + Math.random() * 0.85),
+                            swayAmp: layer === 0 ? 0.3 : (layer === 1 ? 0.65 : 1.0),
+                            swayFreq: 0.01 + Math.random() * 0.014,
+                            phase: Math.random() * Math.PI * 2,
+                            angle: Math.random() * Math.PI * 2,
+                            spin: (Math.random() - 0.5) * 0.02,
+                            alpha: layer === 0 ? (0.72 + Math.random() * 0.2)
+                                 : layer === 1 ? (0.85 + Math.random() * 0.14)
+                                 : (0.92 + Math.random() * 0.08)
+                        }};
+                    }}
+
+                    function initFlakes() {{
+                        flakes = [];
+                        for (let i = 0; i < 68; i++) {{
+                            flakes.push(createFlake(true));
+                        }}
+                    }}
+
+                    function buildCrystalPath(radius) {{
+                        for (let i = 0; i < 6; i++) {{
+                            const theta = (Math.PI / 3) * i;
+                            const cos = Math.cos(theta);
+                            const sin = Math.sin(theta);
+                            ctx.moveTo(0, 0);
+                            ctx.lineTo(cos * radius, sin * radius);
+                            const b1x = cos * radius * 0.52, b1y = sin * radius * 0.52;
+                            const b1Len = radius * 0.32;
+                            ctx.moveTo(b1x, b1y);
+                            ctx.lineTo(b1x + Math.cos(theta + 0.58) * b1Len, b1y + Math.sin(theta + 0.58) * b1Len);
+                            ctx.moveTo(b1x, b1y);
+                            ctx.lineTo(b1x + Math.cos(theta - 0.58) * b1Len, b1y + Math.sin(theta - 0.58) * b1Len);
+                            const b2x = cos * radius * 0.78, b2y = sin * radius * 0.78;
+                            const b2Len = radius * 0.18;
+                            ctx.moveTo(b2x, b2y);
+                            ctx.lineTo(b2x + Math.cos(theta + 0.58) * b2Len, b2y + Math.sin(theta + 0.58) * b2Len);
+                            ctx.moveTo(b2x, b2y);
+                            ctx.lineTo(b2x + Math.cos(theta - 0.58) * b2Len, b2y + Math.sin(theta - 0.58) * b2Len);
+                        }}
+                    }}
+
+                    function drawCrystal(x, y, radius, angle) {{
+                        ctx.save();
+                        ctx.translate(x, y);
+                        ctx.rotate(angle);
+                        // 外层冰川蓝描边打底（确保在海岛暖米白与纯白卡片上都有高对比度立体轮廓）
                         ctx.beginPath();
-                        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+                        buildCrystalPath(radius);
+                        ctx.strokeStyle = "rgba(92, 168, 220, 0.85)";
+                        ctx.lineWidth = 2.6;
+                        ctx.lineCap = "round";
+                        ctx.stroke();
+                        // 内层高亮纯白冰芯
+                        ctx.beginPath();
+                        buildCrystalPath(radius);
+                        ctx.strokeStyle = "rgba(255, 255, 255, 0.98)";
+                        ctx.lineWidth = 1.3;
+                        ctx.lineCap = "round";
+                        ctx.stroke();
+                        ctx.restore();
+                    }}
+
+                    function drawOrb(x, y, radius) {{
+                        // 径向渐变雪球：纯白雪芯 -> 冰晶浅蓝边缘，自带浅底色对比度
+                        const grad = ctx.createRadialGradient(x - radius * 0.25, y - radius * 0.25, radius * 0.1, x, y, radius);
+                        grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+                        grad.addColorStop(0.68, "rgba(232, 246, 255, 0.96)");
+                        grad.addColorStop(1, "rgba(135, 196, 238, 0.88)");
+                        ctx.fillStyle = grad;
+                        ctx.beginPath();
+                        ctx.arc(x, y, radius, 0, Math.PI * 2);
                         ctx.fill();
                     }}
-                    ctx.restore();
-                }}
-                rafId = win.requestAnimationFrame(tick);
-            }}
 
-            function startSnow() {{
-                if (active) return;
-                if (fadeOutTimer) {{
-                    clearTimeout(fadeOutTimer);
-                    fadeOutTimer = null;
-                }}
-                active = true;
-                if (!flakes.length) initFlakes();
-                canvas.style.transition = "opacity 1.2s ease";
-                vignette.style.transition = "opacity 1.2s ease";
-                canvas.style.opacity = "1";
-                vignette.style.opacity = "1";
-                if (!rafId) rafId = win.requestAnimationFrame(tick);
-            }}
+                    function tick() {{
+                        if (!active || doc.hidden) {{
+                            rafId = null;
+                            return;
+                        }}
+                        ctx.clearRect(0, 0, width, height);
 
-            function stopSnow(immediate) {{
-                if (!active && !rafId) return;
-                active = false;
-                canvas.style.transition = immediate ? "opacity 0.2s ease" : "opacity 0.45s ease";
-                vignette.style.transition = immediate ? "opacity 0.2s ease" : "opacity 0.45s ease";
-                canvas.style.opacity = "0";
-                vignette.style.opacity = "0";
-                if (fadeOutTimer) clearTimeout(fadeOutTimer);
-                fadeOutTimer = setTimeout(function() {{
-                    if (!active && rafId) {{
-                        win.cancelAnimationFrame(rafId);
-                        rafId = null;
+                        for (let i = 0; i < flakes.length; i++) {{
+                            const f = flakes[i];
+                            f.phase += f.swayFreq;
+                            f.x += Math.sin(f.phase) * f.swayAmp;
+                            f.y += f.vy;
+                            f.angle += f.spin;
+
+                            if (f.y > height + 22) {{
+                                flakes[i] = createFlake(false);
+                                continue;
+                            }}
+                            if (f.x < -22) f.x = width + 20;
+                            if (f.x > width + 22) f.x = -20;
+
+                            ctx.save();
+                            ctx.globalAlpha = f.alpha;
+                            ctx.shadowColor = "rgba(68, 148, 206, 0.65)";
+                            ctx.shadowBlur = f.layer === 0 ? 4 : 8;
+                            if (f.layer === 2) {{
+                                drawCrystal(f.x, f.y, f.r, f.angle);
+                            }} else {{
+                                drawOrb(f.x, f.y, f.r);
+                            }}
+                            ctx.restore();
+                        }}
+                        rafId = win.requestAnimationFrame(tick);
                     }}
-                    if (!active) ctx.clearRect(0, 0, width, height);
-                }}, immediate ? 220 : 480);
-            }}
 
-            function scheduleIdle() {{
-                if (idleTimer) clearTimeout(idleTimer);
-                if (currentConfig.mode !== "auto") return;
-                idleTimer = setTimeout(function() {{
-                    if (currentConfig.mode === "auto" && !doc.hidden) {{
-                        startSnow();
+                    function startSnow() {{
+                        if (fadeOutTimer) {{
+                            win.clearTimeout(fadeOutTimer);
+                            fadeOutTimer = null;
+                        }}
+                        active = true;
+                        if (width === 0 || height === 0) resize();
+                        if (!flakes.length) initFlakes();
+                        canvas.style.transition = "opacity 0.9s ease";
+                        frost.style.transition = "opacity 0.9s ease";
+                        canvas.style.opacity = "1";
+                        frost.style.opacity = "1";
+                        if (rafId) {{
+                            win.cancelAnimationFrame(rafId);
+                            rafId = null;
+                        }}
+                        rafId = win.requestAnimationFrame(tick);
                     }}
-                }}, currentConfig.idleMs);
-            }}
 
-            function onUserActivity() {{
-                if (currentConfig.mode !== "auto") return;
-                if (active) stopSnow(false);
-                scheduleIdle();
-            }}
-
-            function syncMode() {{
-                applyThemeStyle();
-                if (idleTimer) {{
-                    clearTimeout(idleTimer);
-                    idleTimer = null;
-                }}
-                if (currentConfig.mode === "off") {{
-                    stopSnow(true);
-                }} else if (currentConfig.mode === "always") {{
-                    startSnow();
-                }} else {{
-                    stopSnow(false);
-                    scheduleIdle();
-                }}
-            }}
-
-            resize();
-            initFlakes();
-            win.addEventListener("resize", resize, {{ passive: true }});
-            ["mousemove", "mousedown", "keydown", "wheel", "touchstart", "scroll"].forEach(function(evt) {{
-                win.addEventListener(evt, onUserActivity, {{ passive: true }});
-                doc.addEventListener(evt, onUserActivity, {{ passive: true }});
-            }});
-            doc.addEventListener("visibilitychange", function() {{
-                if (doc.hidden) {{
-                    if (rafId) {{
-                        win.cancelAnimationFrame(rafId);
-                        rafId = null;
+                    function stopSnow(immediate) {{
+                        active = false;
+                        canvas.style.transition = immediate ? "opacity 0.2s ease" : "opacity 0.4s ease";
+                        frost.style.transition = immediate ? "opacity 0.2s ease" : "opacity 0.4s ease";
+                        canvas.style.opacity = "0";
+                        frost.style.opacity = "0";
+                        if (fadeOutTimer) win.clearTimeout(fadeOutTimer);
+                        fadeOutTimer = win.setTimeout(function() {{
+                            if (!active) {{
+                                if (rafId) {{
+                                    win.cancelAnimationFrame(rafId);
+                                    rafId = null;
+                                }}
+                                ctx.clearRect(0, 0, width, height);
+                            }}
+                        }}, immediate ? 210 : 420);
                     }}
-                }} else if (active && !rafId) {{
-                    rafId = win.requestAnimationFrame(tick);
-                }} else if (currentConfig.mode === "auto" && !active) {{
-                    scheduleIdle();
-                }}
-            }});
 
-            win.__EZRISK_SNOW__ = {{
-                updateConfig: function(nextCfg) {{
-                    const modeChanged = nextCfg.mode !== currentConfig.mode;
-                    currentConfig = Object.assign(currentConfig, nextCfg);
-                    applyThemeStyle();
-                    if (modeChanged) {{
-                        syncMode();
+                    function scheduleIdle() {{
+                        if (idleTimer) win.clearTimeout(idleTimer);
+                        if (cfg.mode !== "auto") return;
+                        idleTimer = win.setTimeout(function() {{
+                            if (cfg.mode === "auto" && !doc.hidden) {{
+                                startSnow();
+                            }}
+                        }}, cfg.idleMs);
                     }}
-                }}
-            }};
 
-            syncMode();
+                    function onUserActivity() {{
+                        if (cfg.mode !== "auto") return;
+                        if (active) stopSnow(false);
+                        scheduleIdle();
+                    }}
+
+                    function syncMode() {{
+                        applyFrostStyle();
+                        if (idleTimer) {{
+                            win.clearTimeout(idleTimer);
+                            idleTimer = null;
+                        }}
+                        if (cfg.mode === "off") {{
+                            stopSnow(true);
+                        }} else if (cfg.mode === "always") {{
+                            startSnow();
+                        }} else {{
+                            stopSnow(false);
+                            scheduleIdle();
+                        }}
+                    }}
+
+                    resize();
+                    initFlakes();
+                    win.addEventListener("resize", resize, {{ passive: true }});
+                    ["mousemove", "mousedown", "keydown", "wheel", "touchstart", "scroll"].forEach(function(evt) {{
+                        win.addEventListener(evt, onUserActivity, {{ passive: true }});
+                        doc.addEventListener(evt, onUserActivity, {{ passive: true }});
+                    }});
+                    doc.addEventListener("visibilitychange", function() {{
+                        if (doc.hidden) {{
+                            if (rafId) {{
+                                win.cancelAnimationFrame(rafId);
+                                rafId = null;
+                            }}
+                        }} else if (active && !rafId) {{
+                            rafId = win.requestAnimationFrame(tick);
+                        }} else if (cfg.mode === "auto" && !active) {{
+                            scheduleIdle();
+                        }}
+                    }});
+
+                    win.__EZRISK_SNOW__ = {{
+                        updateConfig: function(nextCfg) {{
+                            const modeChanged = nextCfg.mode !== cfg.mode || nextCfg.idleMs !== cfg.idleMs;
+                            cfg = Object.assign(cfg, nextCfg);
+                            applyFrostStyle();
+                            if (modeChanged) {{
+                                syncMode();
+                            }} else if (cfg.mode === "always" && !active) {{
+                                startSnow();
+                            }} else if (cfg.mode === "auto" && !active && !idleTimer) {{
+                                scheduleIdle();
+                            }}
+                        }}
+                    }};
+                }})();
+                `;
+                parentDoc.head.appendChild(engineScript);
+            }}
+
+            if (parentWin.__EZRISK_SNOW__) {{
+                parentWin.__EZRISK_SNOW__.updateConfig(NEXT_CFG);
+            }}
         }})();
         </script>
         """,
         height=0,
-        width=0,
     )
 
 
@@ -1230,9 +1291,9 @@ def main():
 
             st.markdown("<div style='font-size:0.85rem; font-weight:bold; color:var(--ac-text); margin:10px 0 6px 0;'>❄️ 冬日氛围</div>", unsafe_allow_html=True)
 
-            snow_options = ["自动待机(10s)", "常驻飘雪", "关闭"]
-            if "snow_mode" not in st.session_state:
-                st.session_state.snow_mode = "自动待机(10s)"
+            snow_options = ["自动待机(5s)", "常驻飘雪", "关闭"]
+            if st.session_state.get("snow_mode") not in snow_options:
+                st.session_state.snow_mode = "自动待机(5s)"
 
             selected_snow = st.selectbox(
                 "冬日氛围",
@@ -1820,7 +1881,7 @@ def main():
     </div>
     """, unsafe_allow_html=True)
 
-    _render_winter_snowfall(st.session_state.get("snow_mode", "自动待机(10s)"), current_theme)
+    _render_winter_snowfall(st.session_state.get("snow_mode", "自动待机(5s)"), current_theme)
 
 if __name__ == "__main__":
     main()
