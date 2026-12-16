@@ -14,6 +14,7 @@ from utils.logic_init import process_margin_deposit_logic
 from utils.logic_add import process_additional_margin_logic
 from utils.logic_prepay import process_prepay
 from utils.logic_credit_sale import process_credit_sale
+from utils.stats import track_module_usage, get_all_usage_stats, MODULE_LABELS
 
 warnings.filterwarnings('ignore')
 
@@ -404,6 +405,35 @@ def core_data_update_modal():
     if pwd == "xuyingzhe":
         st.success("✅ 身份验证通过")
 
+        # --- 新增：终端使用统计看板 ---
+        usage_stats = get_all_usage_stats(list(MODULE_LABELS.keys()))
+        total_usage = sum(usage_stats.values())
+        stats_items_html = "".join(
+            f'<div style="display:flex;justify-content:space-between;align-items:center;'
+            f'background:rgba(255,255,255,0.65);padding:6px 10px;border-radius:10px;'
+            f'border:1px solid {card_border};font-size:0.82rem;color:#604F43;">'
+            f'<span>{label}</span>'
+            f'<b style="color:var(--ac-green-dark);margin-left:6px;">{usage_stats.get(k, 0)} 次</b>'
+            f'</div>'
+            for k, label in MODULE_LABELS.items()
+        )
+        st.markdown(
+            f'<div style="background:{card_bg};padding:14px 18px;border-radius:20px;'
+            f'margin-bottom:12px;border:2.5px solid {card_border};'
+            f'box-shadow:0 4px 10px rgba(107,92,67,0.08);">'
+            f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">'
+            f'<span style="font-weight:800;font-size:0.95rem;color:var(--ac-green);">📊 终端使用统计</span>'
+            f'<span style="font-size:0.85rem;font-weight:700;color:#725d42;'
+            f'background:var(--ac-yellow);padding:2px 10px;border-radius:999px;">'
+            f'累计处理 {total_usage} 次</span>'
+            f'</div>'
+            f'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;">'
+            f'{stats_items_html}'
+            f'</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
         # --- 新增：下载现有客户关系清单 ---
         # 允许管理员在更新前先下载查看当前仓库中现存的客户关系清单
         @st.cache_data(ttl=60, show_spinner=False)
@@ -414,8 +444,9 @@ def core_data_update_modal():
                 gh_token = st.secrets.get("GITHUB_TOKEN", "")
                 if not gh_token:
                     return None
+                target_repo = st.secrets.get("GITHUB_REPO", "Xuyingz99/EZ-RISK")
                 g = Github(gh_token)
-                repo = g.get_repo("Xuyingz99/CTMR")
+                repo = g.get_repo(target_repo)
                 contents = repo.get_contents("客户关系清单.xlsx")
                 return contents.decoded_content
             except Exception:
@@ -448,8 +479,9 @@ def core_data_update_modal():
                         else:
                             from github import Github
                             gh_token = st.secrets["GITHUB_TOKEN"]
+                            target_repo = st.secrets.get("GITHUB_REPO", "Xuyingz99/EZ-RISK")
                             g = Github(gh_token)
-                            repo = g.get_repo("Xuyingz99/CTMR")
+                            repo = g.get_repo(target_repo)
 
                             new_mapping_file.seek(0)
                             content_bytes = new_mapping_file.read()
@@ -461,6 +493,7 @@ def core_data_update_modal():
                             except Exception:
                                 repo.create_file(file_path, "Admin: 网页端创建客户关系清单", content_bytes)
 
+                            _fetch_existing_mapping.clear()
                             st.success("🎉 云端更新成功！网页即将自动刷新。")
                             import time
                             time.sleep(2)
@@ -758,6 +791,7 @@ def main():
                             excel_data, report_logs = process_margin_deposit_logic(current_file, prev_file)
 
                             if excel_data:
+                                track_module_usage("init_margin")
                                 st.session_state.module_results["init_margin"] = {
                                     "excel_data": excel_data,
                                     "report_logs": report_logs,
@@ -832,6 +866,7 @@ def main():
                         if output_file:
                             today_mmdd = datetime.now().strftime('%m%d')
                             dl_filename = f"追加保证金填报表{today_mmdd}-截至{max_date_str}数据.xlsx"
+                            track_module_usage("add_margin")
                             st.session_state.module_results["add_margin"] = {
                                 "output_file": output_file,
                                 "report_a": report_a,
@@ -894,6 +929,7 @@ def main():
                         if excel_io:
                             mmdd_str = datetime.now().strftime('%m%d')
                             yyyymmdd_str = datetime.now().strftime('%Y%m%d')
+                            track_module_usage("overdue_sales")
                             st.session_state.module_results["overdue_sales"] = {
                                 "excel_io": excel_io,
                                 "word_io": word_io,
@@ -964,6 +1000,7 @@ def main():
 
                         if excel_io:
                             mmdd_str = datetime.now().strftime('%m%d')
+                            track_module_usage("overdue_purchase")
                             st.session_state.module_results["overdue_purchase"] = {
                                 "excel_io": excel_io,
                                 "doc_io": doc_io,
@@ -1027,6 +1064,7 @@ def main():
 
                         if word_bytes or export_files:
                             original_base = os.path.splitext(uploaded_file.name)[0]
+                            track_module_usage("credit_report")
                             st.session_state.module_results["credit_report"] = {
                                 "word_bytes": word_bytes,
                                 "word_text_dict": word_text_dict,
@@ -1117,6 +1155,7 @@ def main():
 
                         if excel_io:
                             mmdd_str = datetime.now().strftime('%m%d')
+                            track_module_usage("prepay")
                             st.session_state.module_results["prepay"] = {
                                 "excel_io": excel_io,
                                 "doc_io": doc_io,
@@ -1199,6 +1238,7 @@ def main():
 
                         if excel_io:
                             mmdd_str = datetime.now().strftime('%m%d')
+                            track_module_usage("credit_sale")
                             st.session_state.module_results["credit_sale"] = {
                                 "excel_io": excel_io,
                                 "doc_io": doc_io,
@@ -1253,10 +1293,11 @@ def main():
         width: 100vw; margin-left: calc(-50vw + 50%); margin-top: 150px;
         height: {footer_h};
         background: url('{footer_bg}') {footer_props}; position: relative; display: flex;
-        align-items: flex-end; justify-content: center; padding-bottom: 20px; overflow: hidden;
+        align-items: flex-end; justify-content: center; padding-bottom: 12px; overflow: hidden;
     ">
-        <div style="color:{text_color}; font-weight: 800; font-size: 1.05rem; letter-spacing: 1px; text-shadow: 1px 1px 0px #fff;">
-            &copy; 2026 Take It Easy
+        <div style="display: flex; flex-direction: column; align-items: center; color:{text_color}; font-weight: 800; font-size: 1.05rem; letter-spacing: 1px; text-shadow: 1px 1px 0px #fff;">
+            <div>&copy; 2026 Take It Easy</div>
+            <img src="https://visitor-badge.laobi.icu/badge?page_id=xuyingz99.ez-risk" alt="访问量" style="margin-top: 6px;">
         </div>
     </div>
     """, unsafe_allow_html=True)
