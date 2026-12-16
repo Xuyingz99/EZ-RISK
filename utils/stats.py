@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
 import requests
 import streamlit as st
 
@@ -13,7 +14,9 @@ MODULE_LABELS: dict[str, str] = {
     "credit_sale": "📝 逾期赊销周报",
 }
 
-VISIT_KEY = "ezrisk:visits:total"
+VISIT_KEY = "ezrisk:visits:20261217"
+STATS_START_DATE = date(2026, 12, 17)
+_BJ_TZ = timezone(timedelta(hours=8))
 
 
 def _get_upstash_credentials() -> tuple[str | None, str | None]:
@@ -29,7 +32,10 @@ def _get_upstash_credentials() -> tuple[str | None, str | None]:
 
 
 def track_page_visit() -> int | None:
-    """记录单次会话访问量；未配置 Upstash 或网络异常时降级至会话本地计数并返回 None。"""
+    """记录单次会话访问量（自 2026-12-17 北京时间零点起正式计入）；未配置或异常时静默降级。"""
+    if datetime.now(_BJ_TZ).date() < STATS_START_DATE:
+        return 0
+
     try:
         st.session_state["_local_visits"] = int(st.session_state.get("_local_visits", 0)) + 1
     except Exception:
