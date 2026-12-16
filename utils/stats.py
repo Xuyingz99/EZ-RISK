@@ -13,6 +13,8 @@ MODULE_LABELS: dict[str, str] = {
     "credit_sale": "📝 逾期赊销周报",
 }
 
+VISIT_KEY = "ezrisk:visits:total"
+
 
 def _get_upstash_credentials() -> tuple[str | None, str | None]:
     """从 st.secrets 安全读取 Upstash Redis REST 配置，未配置或异常时静默返回 (None, None)。"""
@@ -26,10 +28,40 @@ def _get_upstash_credentials() -> tuple[str | None, str | None]:
         return None, None
 
 
+def track_page_visit() -> int | None:
+    """记录单次会话访问量；未配置 Upstash 或网络异常时降级至会话本地计数并返回 None。"""
+    try:
+        st.session_state["_local_visits"] = int(st.session_state.get("_local_visits", 0)) + 1
+    except Exception:
+        pass
+
+    url, token = _get_upstash_credentials()
+    if not url or not token:
+        return None
+    try:
+        resp = requests.post(
+            f"{url}/incr/{VISIT_KEY}",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=2,
+        )
+        if resp.status_code == 200:
+            result = resp.json().get("result")
+            return int(result) if result is not None else None
+    except Exception:
+        pass
+    return None
+
+
 def track_module_usage(module_key: str) -> int | None:
     """递增指定业务模块的使用计数；未配置或网络异常时静默降级返回 None。"""
     if not module_key:
         return None
+    try:
+        local_usage = st.session_state.setdefault("_local_usage", {})
+        local_usage[module_key] = int(local_usage.get(module_key, 0)) + 1
+    except Exception:
+        pass
+
     url, token = _get_upstash_credentials()
     if not url or not token:
         return None
@@ -48,8 +80,13 @@ def track_module_usage(module_key: str) -> int | None:
 
 
 def get_all_usage_stats(module_keys: list[str]) -> dict[str, int]:
-    """通过 Upstash REST mget 接口一次性拉取所有模块计数；未配置或异常时静默返回 0。"""
-    stats: dict[str, int] = {k: 0 for k in module_keys}
+    """通过 Upstash REST mget 接口一次性拉取所有模块计数；未配置或异常时静默返回本地/0 计数。"""
+    local_usage = {}
+    try:
+        local_usage = st.session_state.get("_local_usage", {}) or {}
+    except Exception:
+        pass
+    stats: dict[str, int] = {k: int(local_usage.get(k, 0)) for k in module_keys}
     if not module_keys:
         return stats
     url, token = _get_upstash_credentials()
@@ -66,11 +103,52 @@ def get_all_usage_stats(module_keys: list[str]) -> dict[str, int]:
             result = resp.json().get("result")
             if isinstance(result, list):
                 for key, val in zip(module_keys, result):
-                    if val is not None:
-                        try:
-                            stats[key] = int(val)
-                        except (ValueError, TypeError):
-                            stats[key] = 0
+                    try:
+                        stats[key] = int(val) if val is not None else 0
+                    except (ValueError, TypeError):
+                        stats[key] = 0
     except Exception:
         pass
     return stats
+
+
+def get_dashboard_stats(module_keys: list[str] | None = None) -> tuple[int, dict[str, int], bool]:
+    """一次性通过 mget 拉取总访问人次与各模块处理次数，返回 (total_visits, module_stats, is_cloud_configured)。"""
+    keys = list(module_keys) if module_keys is not None else list(MODULE_LABELS.keys())
+    local_visits = 0
+    local_usage = {}
+    try:
+        local_visits = int(st.session_state.get("_local_visits", 0))
+        local_usage = st.session_state.get("_local_usage", {}) or {}
+    except Exception:
+        pass
+
+    stats: dict[str, int] = {k: int(local_usage.get(k, 0)) for k in keys}
+    url, token = _get_upstash_credentials()
+    if not url or not token:
+        return local_visits, stats, False
+
+    try:
+        redis_keys = [VISIT_KEY] + [f"ezrisk:usage:{k}" for k in keys]
+        keys_path = "/".join(redis_keys)
+        resp = requests.get(
+            f"{url}/mget/{keys_path}",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=2,
+        )
+        if resp.status_code == 200:
+            result = resp.json().get("result")
+            if isinstance(result, list) and len(result) >= 1:
+                try:
+                    total_visits = int(result[0]) if result[0] is not None else 0
+                except (ValueError, TypeError):
+                    total_visits = 0
+                for key, val in zip(keys, result[1:]):
+                    try:
+                        stats[key] = int(val) if val is not None else 0
+                    except (ValueError, TypeError):
+                        stats[key] = 0
+                return total_visits, stats, True
+    except Exception:
+        pass
+    return local_visits, stats, False

@@ -14,7 +14,7 @@ from utils.logic_init import process_margin_deposit_logic
 from utils.logic_add import process_additional_margin_logic
 from utils.logic_prepay import process_prepay
 from utils.logic_credit_sale import process_credit_sale
-from utils.stats import track_module_usage, get_all_usage_stats, MODULE_LABELS
+from utils.stats import track_page_visit, track_module_usage, get_dashboard_stats, MODULE_LABELS
 
 warnings.filterwarnings('ignore')
 
@@ -382,6 +382,15 @@ def format_html_content_for_credit(text):
              list_html += f"<div style='margin-left: 10px; margin-bottom: 4px; color: #725d42; line-height: 1.6;'>• {line}</div>"
     return list_html
 
+def _safe_get_secret(key: str, default: str = "") -> str:
+    """安全读取 st.secrets，未挂载 secrets.toml 或缺少键时静默返回默认值"""
+    try:
+        val = st.secrets.get(key, default)
+        return str(val).strip() if val is not None else default
+    except Exception:
+        return default
+
+
 # ==========================================
 # 动森风格弹窗：核心数据更新 Modal
 # ==========================================
@@ -405,48 +414,32 @@ def core_data_update_modal():
     if pwd == "xuyingzhe":
         st.success("✅ 身份验证通过")
 
-        # --- 新增：终端使用统计看板 ---
-        usage_stats = get_all_usage_stats(list(MODULE_LABELS.keys()))
-        total_usage = sum(usage_stats.values())
-        stats_items_html = "".join(
-            f'<div style="display:flex;justify-content:space-between;align-items:center;'
-            f'background:rgba(255,255,255,0.65);padding:6px 10px;border-radius:10px;'
-            f'border:1px solid {card_border};font-size:0.82rem;color:#604F43;">'
-            f'<span>{label}</span>'
-            f'<b style="color:var(--ac-green-dark);margin-left:6px;">{usage_stats.get(k, 0)} 次</b>'
-            f'</div>'
-            for k, label in MODULE_LABELS.items()
-        )
-        st.markdown(
-            f'<div style="background:{card_bg};padding:14px 18px;border-radius:20px;'
-            f'margin-bottom:12px;border:2.5px solid {card_border};'
-            f'box-shadow:0 4px 10px rgba(107,92,67,0.08);">'
-            f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">'
-            f'<span style="font-weight:800;font-size:0.95rem;color:var(--ac-green);">📊 终端使用统计</span>'
-            f'<span style="font-size:0.85rem;font-weight:700;color:#725d42;'
-            f'background:var(--ac-yellow);padding:2px 10px;border-radius:999px;">'
-            f'累计处理 {total_usage} 次</span>'
-            f'</div>'
-            f'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;">'
-            f'{stats_items_html}'
-            f'</div>'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
-
-        # --- 新增：下载现有客户关系清单 ---
-        # 允许管理员在更新前先下载查看当前仓库中现存的客户关系清单
+        # --- 下载现有客户关系清单（云端 API + 本地仓库文件双通道兜底） ---
         @st.cache_data(ttl=60, show_spinner=False)
         def _fetch_existing_mapping():
-            """从 GitHub 仓库拉取现有客户关系清单的字节内容（缓存60秒）"""
+            """优先从 GitHub 拉取最新客户关系清单，未配置 Token 时自动回退读取仓库本地文件"""
+            local_mapping_path = Path(__file__).parent / "客户关系清单.xlsx"
+            gh_token = _safe_get_secret("GITHUB_TOKEN") or _safe_get_secret("GH_TOKEN")
+            target_repo = _safe_get_secret("GITHUB_REPO", "Xuyingz99/EZ-RISK") or "Xuyingz99/EZ-RISK"
+
+            if gh_token:
+                try:
+                    from github import Github
+                    repo = Github(gh_token).get_repo(target_repo)
+                    contents = repo.get_contents("客户关系清单.xlsx")
+                    return contents.decoded_content
+                except Exception:
+                    pass
+
+            if local_mapping_path.exists():
+                try:
+                    return local_mapping_path.read_bytes()
+                except Exception:
+                    pass
+
             try:
                 from github import Github
-                gh_token = st.secrets.get("GITHUB_TOKEN", "")
-                if not gh_token:
-                    return None
-                target_repo = st.secrets.get("GITHUB_REPO", "Xuyingz99/EZ-RISK")
-                g = Github(gh_token)
-                repo = g.get_repo(target_repo)
+                repo = Github().get_repo(target_repo)
                 contents = repo.get_contents("客户关系清单.xlsx")
                 return contents.decoded_content
             except Exception:
@@ -462,7 +455,7 @@ def core_data_update_modal():
                 use_container_width=True
             )
         else:
-            st.info("ℹ️ 暂未检测到云端已有清单，请直接上传新清单。")
+            st.info("ℹ️ 暂未检测到现有清单文件，请直接上传新清单。")
 
         new_mapping_file = st.file_uploader("上传新清单（用于更新替换）", type=['xlsx'], label_visibility="collapsed")
 
@@ -477,31 +470,98 @@ def core_data_update_modal():
                         elif '客户名称' not in df_internal.columns or '所属专业化公司' not in df_internal.columns:
                             st.error("❌ 拦截：【内部】表缺少关键列！")
                         else:
-                            from github import Github
-                            gh_token = st.secrets["GITHUB_TOKEN"]
-                            target_repo = st.secrets.get("GITHUB_REPO", "Xuyingz99/EZ-RISK")
-                            g = Github(gh_token)
-                            repo = g.get_repo(target_repo)
-
                             new_mapping_file.seek(0)
                             content_bytes = new_mapping_file.read()
 
                             file_path = "客户关系清单.xlsx"
-                            try:
-                                contents = repo.get_contents(file_path)
-                                repo.update_file(contents.path, "Admin: 网页端在线热更新客户关系清单", content_bytes, contents.sha)
-                            except Exception:
-                                repo.create_file(file_path, "Admin: 网页端创建客户关系清单", content_bytes)
-
+                            local_mapping_path = Path(__file__).parent / file_path
+                            local_mapping_path.write_bytes(content_bytes)
                             _fetch_existing_mapping.clear()
-                            st.success("🎉 云端更新成功！网页即将自动刷新。")
-                            import time
-                            time.sleep(2)
-                            st.rerun()
+
+                            gh_token = _safe_get_secret("GITHUB_TOKEN") or _safe_get_secret("GH_TOKEN")
+                            target_repo = _safe_get_secret("GITHUB_REPO", "Xuyingz99/EZ-RISK") or "Xuyingz99/EZ-RISK"
+
+                            if not gh_token:
+                                st.warning(
+                                    "⚠️ 新清单已在当前运行实例中即时生效！\n\n"
+                                    "但检测到当前未配置 `GITHUB_TOKEN`，容器重启后会恢复为仓库原文件。"
+                                    "如需永久同步写回 GitHub 仓库，请在 Streamlit Cloud 后台 "
+                                    "**App settings → Secrets** 中添加：\n"
+                                    '`GITHUB_TOKEN = "ghp_你的GitHub个人访问令牌"`'
+                                )
+                            else:
+                                from github import Github
+                                g = Github(gh_token)
+                                repo = g.get_repo(target_repo)
+                                try:
+                                    contents = repo.get_contents(file_path)
+                                    repo.update_file(contents.path, "Admin: 网页端在线热更新客户关系清单", content_bytes, contents.sha)
+                                except Exception:
+                                    repo.create_file(file_path, "Admin: 网页端创建客户关系清单", content_bytes)
+
+                                _fetch_existing_mapping.clear()
+                                st.success("🎉 云端更新成功！网页即将自动刷新。")
+                                import time
+                                time.sleep(2)
+                                st.rerun()
                     except Exception as e:
                         st.error(f"❌ 更新失败: {str(e)}")
     elif pwd != "":
         st.error("❌ 密码错误")
+
+
+# ==========================================
+# 动森风格弹窗：终端使用统计（独立一级弹窗）
+# ==========================================
+@st.dialog("📊 终端使用统计")
+def usage_stats_modal():
+    card_bg = st.session_state.get("card_bg", "#FFFFFF")
+    card_border = st.session_state.get("card_border", "#c4b89e")
+
+    total_visits, usage_stats, _ = get_dashboard_stats(list(MODULE_LABELS.keys()))
+    total_usage = sum(usage_stats.values())
+    max_module_count = max(usage_stats.values()) if total_usage > 0 else 1
+
+    rows_html = ""
+    for k, label in MODULE_LABELS.items():
+        cnt = usage_stats.get(k, 0)
+        bar_pct = int(round(cnt / max_module_count * 100)) if cnt > 0 else 0
+        rows_html += (
+            f'<div style="background:rgba(255,255,255,0.75);padding:9px 12px;border-radius:12px;'
+            f'border:1.5px solid {card_border};margin-bottom:8px;">'
+            f'<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.88rem;color:#604F43;">'
+            f'<span style="font-weight:700;">{label}</span>'
+            f'<span style="font-weight:800;color:var(--ac-green-dark);background:var(--ac-info-bg);'
+            f'padding:2px 10px;border-radius:999px;border:1px solid {card_border};">{cnt} 次</span>'
+            f'</div>'
+            f'<div style="height:6px;background:rgba(196,184,158,0.28);border-radius:999px;margin-top:6px;overflow:hidden;">'
+            f'<div style="width:{bar_pct}%;height:100%;background:var(--ac-green);border-radius:999px;"></div>'
+            f'</div>'
+            f'</div>'
+        )
+
+    st.markdown(
+        f'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px;">'
+        f'<div style="background:{card_bg};padding:14px 16px;border-radius:20px;border:2.5px solid {card_border};'
+        f'text-align:center;box-shadow:0 4px 10px rgba(107,92,67,0.08);">'
+        f'<div style="font-size:0.82rem;font-weight:700;color:#725d42;margin-bottom:4px;">👣 累计访客浏览</div>'
+        f'<div style="font-size:1.65rem;font-weight:900;color:var(--ac-green);line-height:1.2;">{total_visits}'
+        f'<span style="font-size:0.82rem;font-weight:700;color:#725d42;margin-left:4px;">人次</span></div>'
+        f'</div>'
+        f'<div style="background:{card_bg};padding:14px 16px;border-radius:20px;border:2.5px solid {card_border};'
+        f'text-align:center;box-shadow:0 4px 10px rgba(107,92,67,0.08);">'
+        f'<div style="font-size:0.82rem;font-weight:700;color:#725d42;margin-bottom:4px;">⚡ 累计业务处理</div>'
+        f'<div style="font-size:1.65rem;font-weight:900;color:var(--ac-green);line-height:1.2;">{total_usage}'
+        f'<span style="font-size:0.82rem;font-weight:700;color:#725d42;margin-left:4px;">次</span></div>'
+        f'</div>'
+        f'</div>'
+        f'<div style="background:{card_bg};padding:14px 16px 8px 16px;border-radius:22px;border:2.5px solid {card_border};'
+        f'box-shadow:0 4px 10px rgba(107,92,67,0.08);">'
+        f'<div style="font-size:0.88rem;font-weight:800;color:#725d42;margin-bottom:10px;">📂 各风控模块调用明细</div>'
+        f'{rows_html}'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
 
 # ==========================================
 # 动森风格弹窗：网页说明
@@ -699,6 +759,11 @@ def main():
     if "module_results" not in st.session_state:
         st.session_state.module_results = {}
 
+    # 单次会话访问计数（每次新打开页面仅统计一次，切换模块不重复累加）
+    if "visit_tracked" not in st.session_state:
+        st.session_state.visit_tracked = True
+        track_page_visit()
+
     col_l, col_center, col_admin = st.columns([1, 6, 1])
     
     with col_center:
@@ -736,6 +801,9 @@ def main():
             # (已移除多余的文本标题，仅保留操作按钮，使界面更清爽)
             if st.button("数据更新管理", use_container_width=True):
                 core_data_update_modal()
+
+            if st.button("终端使用统计", use_container_width=True):
+                usage_stats_modal()
 
             if st.button("网页说明", use_container_width=True):
                 help_modal()
@@ -1293,11 +1361,10 @@ def main():
         width: 100vw; margin-left: calc(-50vw + 50%); margin-top: 150px;
         height: {footer_h};
         background: url('{footer_bg}') {footer_props}; position: relative; display: flex;
-        align-items: flex-end; justify-content: center; padding-bottom: 12px; overflow: hidden;
+        align-items: flex-end; justify-content: center; padding-bottom: 20px; overflow: hidden;
     ">
-        <div style="display: flex; flex-direction: column; align-items: center; color:{text_color}; font-weight: 800; font-size: 1.05rem; letter-spacing: 1px; text-shadow: 1px 1px 0px #fff;">
-            <div>&copy; 2026 Take It Easy</div>
-            <img src="https://visitor-badge.laobi.icu/badge?page_id=xuyingz99.ez-risk" alt="访问量" style="margin-top: 6px;">
+        <div style="color:{text_color}; font-weight: 800; font-size: 1.05rem; letter-spacing: 1px; text-shadow: 1px 1px 0px #fff;">
+            &copy; 2026 Take It Easy
         </div>
     </div>
     """, unsafe_allow_html=True)
