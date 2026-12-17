@@ -345,6 +345,24 @@ st.markdown(f"""
         box-shadow: 0 1px 0 0 var(--ac-wood) !important;
     }}
 
+    /* 设置面板内界面主题下方的紧凑勾选开关 */
+    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] {{
+        margin-top: 2px !important;
+        margin-bottom: -4px !important;
+    }}
+    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] p {{
+        font-size: 0.78rem !important;
+        font-weight: 700 !important;
+        margin-bottom: 0 !important;
+        line-height: 1.2 !important;
+        white-space: nowrap !important;
+    }}
+    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] label > div:first-child {{
+        width: 18px !important;
+        height: 18px !important;
+        border-radius: 6px !important;
+    }}
+
     /* 9. 修复所有原生组件标题 (如 "选择报告生成范围" 等 Widget Label) 的颜色断层 */
     [data-testid="stWidgetLabel"] p {{
         color: var(--ac-text) !important;
@@ -873,14 +891,9 @@ def _classify_init_margin_files(files):
     return None, None
 
 
-def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
-    """挂载零侵入冬日轻霜与飘雪引擎（10s 待机触发 / 四角非对称冰晶 / 父窗口原生作用域执行）"""
-    mode_map = {
-        "自动待机(10s)": "auto",
-        "常驻飘雪": "always",
-        "关闭": "off",
-    }
-    mode = mode_map.get(snow_mode_label, "auto")
+def _render_winter_snowfall(snow_enabled: bool, current_theme: str) -> None:
+    """挂载零侵入冬日轻霜与飘雪引擎（7.5s 待机触发 / 四角非对称冰晶 / 父窗口原生作用域执行）"""
+    mode = "auto" if snow_enabled else "off"
     theme_tone = "warm" if "狸克海岛" in current_theme else "cool"
 
     components.html(
@@ -894,7 +907,7 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
             const NEXT_CFG = {{
                 mode: "{mode}",
                 theme: "{theme_tone}",
-                idleMs: 10000
+                idleMs: 7500
             }};
 
             // 若存在旧版引擎实例，先安全销毁再挂载新版 V3
@@ -993,7 +1006,7 @@ def _render_winter_snowfall(snow_mode_label: str, current_theme: str) -> None:
                     let idleTimer = null;
                     let fadeOutTimer = null;
                     let active = false;
-                    let cfg = {{ mode: "auto", theme: "warm", idleMs: 10000 }};
+                    let cfg = {{ mode: "auto", theme: "warm", idleMs: 7500 }};
 
                     function applyFrostStyle() {{
                         // 收窄结冰边缘面积（中心 68% 完全清透）并调淡冰霜浓度，保持克制通透
@@ -1318,22 +1331,16 @@ def main():
                 st.session_state.current_theme = selected_theme
                 st.rerun()
 
-            st.markdown("<div style='font-size:0.85rem; font-weight:bold; color:var(--ac-text); margin:10px 0 6px 0;'>❄️ 冬日氛围</div>", unsafe_allow_html=True)
+            if "snow_enabled" not in st.session_state:
+                st.session_state.snow_enabled = True
 
-            snow_options = ["自动待机(10s)", "常驻飘雪", "关闭"]
-            if st.session_state.get("snow_mode") not in snow_options:
-                st.session_state.snow_mode = "自动待机(10s)"
-
-            selected_snow = st.selectbox(
-                "冬日氛围",
-                snow_options,
-                index=snow_options.index(st.session_state.snow_mode),
-                label_visibility="collapsed",
-                key="snow_mode_select"
+            selected_snow_enabled = st.checkbox(
+                "❄️ 冬日待机飘雪",
+                value=st.session_state.snow_enabled,
+                key="snow_enabled_chk"
             )
-
-            if selected_snow != st.session_state.snow_mode:
-                st.session_state.snow_mode = selected_snow
+            if selected_snow_enabled != st.session_state.snow_enabled:
+                st.session_state.snow_enabled = selected_snow_enabled
                 st.rerun()
 
             st.markdown("<hr style='margin: 10px 0; border: 1px solid #eaeaea;'>", unsafe_allow_html=True)
@@ -1910,7 +1917,7 @@ def main():
     </div>
     """, unsafe_allow_html=True)
 
-    _render_winter_snowfall(st.session_state.get("snow_mode", "自动待机(10s)"), current_theme)
+    _render_winter_snowfall(bool(st.session_state.get("snow_enabled", True)), current_theme)
 
 if __name__ == "__main__":
     main()
