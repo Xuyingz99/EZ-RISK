@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+import re
 import requests
 import streamlit as st
 
@@ -14,9 +15,42 @@ MODULE_LABELS: dict[str, str] = {
     "credit_sale": "📝 逾期赊销周报",
 }
 
-VISIT_KEY = "ezrisk:visits:20261217"
+# 独立真人会话计数键 + 校准基线（剔除早期保活巡检噪音，自 2 次起累加真实会话打开次数）
+VISIT_KEY = "ezrisk:visits:human_v1"
+VISIT_BASELINE = 2
 STATS_START_DATE = date(2026, 12, 17)
 _BJ_TZ = timezone(timedelta(hours=8))
+
+_BOT_UA_RE = re.compile(
+    r"(headlesschrome|puppeteer|playwright|selenium|phantomjs|"
+    r"uptimerobot|pingdom|statuscake|baiduspider|bytespider|"
+    r"googlebot|bingbot|yandexbot|duckduckbot|slurp|"
+    r"facebookexternalhit|telegrambot|slackbot|discordbot|twitterbot|"
+    r"petalbot|ahrefsbot|semrushbot|\bbot\b|\bcrawler\b|\bspider\b|"
+    r"curl/|wget/|python-requests|go-http-client)",
+    re.IGNORECASE,
+)
+
+
+def _is_automated_traffic() -> bool:
+    """屏蔽 GitHub Actions keep_alive 巡检（?ping= / HeadlessChrome）及自动化爬虫请求。"""
+    try:
+        qp = st.query_params
+        if "ping" in qp or "keep_alive" in qp or "healthcheck" in qp:
+            return True
+    except Exception:
+        pass
+
+    try:
+        headers = st.context.headers
+        if headers:
+            ua = str(headers.get("User-Agent") or headers.get("user-agent") or "")
+            if ua and _BOT_UA_RE.search(ua):
+                return True
+    except Exception:
+        pass
+
+    return False
 
 
 def _get_upstash_credentials() -> tuple[str | None, str | None]:
@@ -32,9 +66,12 @@ def _get_upstash_credentials() -> tuple[str | None, str | None]:
 
 
 def track_page_visit() -> int | None:
-    """记录单次会话访问量（自 2026-12-17 北京时间零点起正式计入）；未配置或异常时静默降级。"""
+    """记录真人单次会话访问量（自动过滤保活脚本与爬虫）；未配置或异常时静默降级。"""
     if datetime.now(_BJ_TZ).date() < STATS_START_DATE:
-        return 0
+        return VISIT_BASELINE
+
+    if _is_automated_traffic():
+        return None
 
     try:
         st.session_state["_local_visits"] = int(st.session_state.get("_local_visits", 0)) + 1
@@ -52,7 +89,7 @@ def track_page_visit() -> int | None:
         )
         if resp.status_code == 200:
             result = resp.json().get("result")
-            return int(result) if result is not None else None
+            return (VISIT_BASELINE + int(result)) if result is not None else None
     except Exception:
         pass
     return None
@@ -132,7 +169,7 @@ def get_dashboard_stats(module_keys: list[str] | None = None) -> tuple[int, dict
     stats: dict[str, int] = {k: int(local_usage.get(k, 0)) for k in keys}
     url, token = _get_upstash_credentials()
     if not url or not token:
-        return local_visits, stats, False
+        return VISIT_BASELINE + local_visits, stats, False
 
     try:
         redis_keys = [VISIT_KEY] + [f"ezrisk:usage:{k}" for k in keys]
@@ -146,9 +183,10 @@ def get_dashboard_stats(module_keys: list[str] | None = None) -> tuple[int, dict
             result = resp.json().get("result")
             if isinstance(result, list) and len(result) >= 1:
                 try:
-                    total_visits = int(result[0]) if result[0] is not None else 0
+                    raw_visits = int(result[0]) if result[0] is not None else 0
                 except (ValueError, TypeError):
-                    total_visits = 0
+                    raw_visits = 0
+                total_visits = VISIT_BASELINE + max(raw_visits, 0)
                 for key, val in zip(keys, result[1:]):
                     try:
                         stats[key] = int(val) if val is not None else 0
@@ -157,4 +195,4 @@ def get_dashboard_stats(module_keys: list[str] | None = None) -> tuple[int, dict
                 return total_visits, stats, True
     except Exception:
         pass
-    return local_visits, stats, False
+    return VISIT_BASELINE + local_visits, stats, False
