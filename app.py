@@ -15,7 +15,7 @@ from utils.logic_init import process_margin_deposit_logic
 from utils.logic_add import process_additional_margin_logic
 from utils.logic_prepay import process_prepay
 from utils.logic_credit_sale import process_credit_sale
-from utils.stats import track_page_visit, track_module_usage, get_dashboard_stats, MODULE_LABELS
+from utils.stats import mount_visit_beacon, track_module_usage, get_dashboard_stats, MODULE_LABELS
 
 warnings.filterwarnings('ignore')
 
@@ -880,12 +880,6 @@ def _render_winter_snowfall(current_theme: str) -> None:
             const parentDoc = parentWin.document;
             if (!parentDoc || !parentDoc.body || !parentDoc.head) return;
 
-            // 写入 15 分钟同浏览器会话防抖 Cookie，避免调缩放/刷新页面或热重载重复计入访客数
-            try {{
-                const secureFlag = parentWin.location && parentWin.location.protocol === "https:" ? "; Secure" : "";
-                parentDoc.cookie = "ezrisk_vsession=1; max-age=900; path=/; SameSite=Lax" + secureFlag;
-            }} catch (e) {{}}
-
             const NEXT_CFG = {{
                 mode: "auto",
                 theme: "{theme_tone}",
@@ -1276,11 +1270,6 @@ def main():
     # 仅当用户主动刷新浏览器或关闭标签页时清除
     if "module_results" not in st.session_state:
         st.session_state.module_results = {}
-
-    # 单次会话访问计数（每次新打开页面仅统计一次，切换模块不重复累加）
-    if "visit_tracked" not in st.session_state:
-        st.session_state.visit_tracked = True
-        track_page_visit()
 
     col_l, col_center, col_admin = st.columns([1, 6, 1])
     
@@ -1887,6 +1876,7 @@ def main():
     </div>
     """, unsafe_allow_html=True)
 
+    mount_visit_beacon()
     _render_winter_snowfall(current_theme)
 
 if __name__ == "__main__":
