@@ -556,12 +556,10 @@ def usage_stats_modal():
 
         total_visits, usage_stats, _ = get_dashboard_stats(list(MODULE_LABELS.keys()))
         total_usage = sum(usage_stats.values())
-        max_module_count = max(usage_stats.values()) if total_usage > 0 else 1
 
         rows_html = ""
         for k, label in MODULE_LABELS.items():
             cnt = usage_stats.get(k, 0)
-            bar_pct = int(round(cnt / max_module_count * 100)) if cnt > 0 else 0
             rows_html += (
                 f'<div style="background:rgba(255,255,255,0.75);padding:9px 12px;border-radius:12px;'
                 f'border:1.5px solid {card_border};margin-bottom:8px;">'
@@ -569,9 +567,6 @@ def usage_stats_modal():
                 f'<span style="font-weight:700;">{label}</span>'
                 f'<span style="font-weight:800;color:var(--ac-green-dark);background:var(--ac-info-bg);'
                 f'padding:2px 10px;border-radius:999px;border:1px solid {card_border};">{cnt} 次</span>'
-                f'</div>'
-                f'<div style="height:6px;background:rgba(196,184,158,0.28);border-radius:999px;margin-top:6px;overflow:hidden;">'
-                f'<div style="width:{bar_pct}%;height:100%;background:var(--ac-green);border-radius:999px;"></div>'
                 f'</div>'
                 f'</div>'
             )
