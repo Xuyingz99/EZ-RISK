@@ -345,48 +345,6 @@ st.markdown(f"""
         box-shadow: 0 1px 0 0 var(--ac-wood) !important;
     }}
 
-    /* 设置面板内界面主题下方的紧凑勾选开关（自适应下拉框宽度自动折行，防止窄屏与缩放溢出） */
-    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] {{
-        margin-top: 4px !important;
-        margin-bottom: -2px !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        box-sizing: border-box !important;
-    }}
-    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] label {{
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        display: flex !important;
-        align-items: flex-start !important;
-        gap: 6px !important;
-        box-sizing: border-box !important;
-    }}
-    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] label > div:first-of-type {{
-        width: 16px !important;
-        height: 16px !important;
-        min-width: 16px !important;
-        flex: 0 0 16px !important;
-        border-radius: 5px !important;
-        margin-top: 2px !important;
-    }}
-    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] [data-testid="stWidgetLabel"],
-    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] [data-testid="stMarkdownContainer"] {{
-        flex: 1 1 0% !important;
-        min-width: 0 !important;
-        max-width: 100% !important;
-    }}
-    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] p {{
-        font-size: 0.78rem !important;
-        font-weight: 700 !important;
-        margin: 0 !important;
-        line-height: 1.35 !important;
-        white-space: normal !important;
-        word-break: break-word !important;
-        overflow-wrap: anywhere !important;
-    }}
-
     /* 9. 修复所有原生组件标题 (如 "选择报告生成范围" 等 Widget Label) 的颜色断层 */
     [data-testid="stWidgetLabel"] p {{
         color: var(--ac-text) !important;
@@ -915,9 +873,8 @@ def _classify_init_margin_files(files):
     return None, None
 
 
-def _render_winter_snowfall(snow_enabled: bool, current_theme: str) -> None:
-    """挂载零侵入冬日轻霜与飘雪引擎（7.5s 待机触发 / 四角非对称冰晶 / 父窗口原生作用域执行）"""
-    mode = "auto" if snow_enabled else "off"
+def _render_winter_snowfall(current_theme: str) -> None:
+    """挂载零侵入冬日轻霜与飘雪引擎（默认开启 / 13s 待机触发 / 四角非对称冰晶 / 父窗口原生作用域执行）"""
     theme_tone = "warm" if "狸克海岛" in current_theme else "cool"
 
     components.html(
@@ -935,9 +892,9 @@ def _render_winter_snowfall(snow_enabled: bool, current_theme: str) -> None:
             }} catch (e) {{}}
 
             const NEXT_CFG = {{
-                mode: "{mode}",
+                mode: "auto",
                 theme: "{theme_tone}",
-                idleMs: 7500
+                idleMs: 13000
             }};
 
             // 若存在旧版引擎实例，先安全销毁再挂载新版 V3
@@ -1036,7 +993,7 @@ def _render_winter_snowfall(snow_enabled: bool, current_theme: str) -> None:
                     let idleTimer = null;
                     let fadeOutTimer = null;
                     let active = false;
-                    let cfg = {{ mode: "auto", theme: "warm", idleMs: 7500 }};
+                    let cfg = {{ mode: "auto", theme: "warm", idleMs: 13000 }};
 
                     function applyFrostStyle() {{
                         // 收窄结冰边缘面积（中心 68% 完全清透）并调淡冰霜浓度，保持克制通透
@@ -1359,18 +1316,6 @@ def main():
 
             if selected_theme != st.session_state.current_theme:
                 st.session_state.current_theme = selected_theme
-                st.rerun()
-
-            if "snow_enabled" not in st.session_state:
-                st.session_state.snow_enabled = True
-
-            selected_snow_enabled = st.checkbox(
-                "❄️ 冬日待机飘雪",
-                value=st.session_state.snow_enabled,
-                key="snow_enabled_chk"
-            )
-            if selected_snow_enabled != st.session_state.snow_enabled:
-                st.session_state.snow_enabled = selected_snow_enabled
                 st.rerun()
 
             st.markdown("<hr style='margin: 10px 0; border: 1px solid #eaeaea;'>", unsafe_allow_html=True)
@@ -1947,7 +1892,7 @@ def main():
     </div>
     """, unsafe_allow_html=True)
 
-    _render_winter_snowfall(bool(st.session_state.get("snow_enabled", True)), current_theme)
+    _render_winter_snowfall(current_theme)
 
 if __name__ == "__main__":
     main()

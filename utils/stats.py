@@ -19,7 +19,7 @@ MODULE_LABELS: dict[str, str] = {
 VISIT_KEY = "ezrisk:visits:human_v2"
 VISIT_BASELINE = 3
 # 每次代码修改部署时更新此标识：自动抵扣部署后首次打开/刷新校验所产生的 1 次访客记录
-DEPLOY_SKIP_ID = "20261217_cal3_wrapfix_v1"
+DEPLOY_SKIP_ID = "20261217_default_snow_13s_v1"
 VISIT_SESSION_COOKIE = "ezrisk_vsession"
 STATS_START_DATE = date(2026, 12, 17)
 _BJ_TZ = timezone(timedelta(hours=8))
