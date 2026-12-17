@@ -15,9 +15,12 @@ MODULE_LABELS: dict[str, str] = {
     "credit_sale": "📝 逾期赊销周报",
 }
 
-# 独立真人会话计数键 + 校准基线（剔除早期保活巡检噪音，自 2 次起累加真实会话打开次数）
-VISIT_KEY = "ezrisk:visits:human_v1"
-VISIT_BASELINE = 2
+# 独立真人会话计数键 + 校准基线（归为 3 次起算）
+VISIT_KEY = "ezrisk:visits:human_v2"
+VISIT_BASELINE = 3
+# 每次代码修改部署时更新此标识：自动抵扣部署后首次打开/刷新校验所产生的 1 次访客记录
+DEPLOY_SKIP_ID = "20261217_cal3_wrapfix_v1"
+VISIT_SESSION_COOKIE = "ezrisk_vsession"
 STATS_START_DATE = date(2026, 12, 17)
 _BJ_TZ = timezone(timedelta(hours=8))
 
@@ -65,22 +68,62 @@ def _get_upstash_credentials() -> tuple[str | None, str | None]:
         return None, None
 
 
+def _has_active_visit_cookie() -> bool:
+    """同一浏览器活跃会话防抖期内（15 分钟 Cookie）刷新页面或容器重连不重复累加访客数。"""
+    try:
+        cookies = st.context.cookies
+        if cookies and str(cookies.get(VISIT_SESSION_COOKIE, "")) == "1":
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _consume_deploy_skip(url: str, token: str) -> bool:
+    """原子消费当前部署版本的首次刷新抵扣额度（SET NX），减去代码修改后刷新验证造成的访客数。"""
+    if not DEPLOY_SKIP_ID:
+        return False
+    try:
+        skip_key = f"ezrisk:visits:deploy_skip:{DEPLOY_SKIP_ID}"
+        resp = requests.post(
+            url,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+            json=["SET", skip_key, "1", "NX", "EX", "2592000"],
+            timeout=2,
+        )
+        if resp.status_code == 200 and resp.json().get("result") == "OK":
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def track_page_visit() -> int | None:
-    """记录真人单次会话访问量（自动过滤保活脚本与爬虫）；未配置或异常时静默降级。"""
+    """记录真人单次会话访问量（自动过滤保活脚本、爬虫、同会话刷新与代码部署首次验证）；异常时静默降级。"""
     if datetime.now(_BJ_TZ).date() < STATS_START_DATE:
         return VISIT_BASELINE
 
     if _is_automated_traffic():
         return None
 
-    try:
-        st.session_state["_local_visits"] = int(st.session_state.get("_local_visits", 0)) + 1
-    except Exception:
-        pass
-
+    has_session_cookie = _has_active_visit_cookie()
     url, token = _get_upstash_credentials()
     if not url or not token:
+        if not has_session_cookie:
+            try:
+                st.session_state["_local_visits"] = int(st.session_state.get("_local_visits", 0)) + 1
+            except Exception:
+                pass
         return None
+
+    # 先尝试消费本次部署的首次刷新抵扣额度；若属于部署验证或同浏览器活跃会话刷新则不累加
+    deploy_skipped = _consume_deploy_skip(url, token)
+    if deploy_skipped or has_session_cookie:
+        return None
+
     try:
         resp = requests.post(
             f"{url}/incr/{VISIT_KEY}",

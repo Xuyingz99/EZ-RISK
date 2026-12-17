@@ -345,22 +345,46 @@ st.markdown(f"""
         box-shadow: 0 1px 0 0 var(--ac-wood) !important;
     }}
 
-    /* 设置面板内界面主题下方的紧凑勾选开关 */
+    /* 设置面板内界面主题下方的紧凑勾选开关（自适应下拉框宽度自动折行，防止窄屏与缩放溢出） */
     [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] {{
+        margin-top: 4px !important;
+        margin-bottom: -2px !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        box-sizing: border-box !important;
+    }}
+    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] label {{
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        display: flex !important;
+        align-items: flex-start !important;
+        gap: 6px !important;
+        box-sizing: border-box !important;
+    }}
+    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] label > div:first-of-type {{
+        width: 16px !important;
+        height: 16px !important;
+        min-width: 16px !important;
+        flex: 0 0 16px !important;
+        border-radius: 5px !important;
         margin-top: 2px !important;
-        margin-bottom: -4px !important;
+    }}
+    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] [data-testid="stWidgetLabel"],
+    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] [data-testid="stMarkdownContainer"] {{
+        flex: 1 1 0% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
     }}
     [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] p {{
         font-size: 0.78rem !important;
         font-weight: 700 !important;
-        margin-bottom: 0 !important;
-        line-height: 1.2 !important;
-        white-space: nowrap !important;
-    }}
-    [data-testid="stExpanderDetails"] [data-testid="stCheckbox"] label > div:first-child {{
-        width: 18px !important;
-        height: 18px !important;
-        border-radius: 6px !important;
+        margin: 0 !important;
+        line-height: 1.35 !important;
+        white-space: normal !important;
+        word-break: break-word !important;
+        overflow-wrap: anywhere !important;
     }}
 
     /* 9. 修复所有原生组件标题 (如 "选择报告生成范围" 等 Widget Label) 的颜色断层 */
@@ -903,6 +927,12 @@ def _render_winter_snowfall(snow_enabled: bool, current_theme: str) -> None:
             const parentWin = window.parent;
             const parentDoc = parentWin.document;
             if (!parentDoc || !parentDoc.body || !parentDoc.head) return;
+
+            // 写入 15 分钟同浏览器会话防抖 Cookie，避免调缩放/刷新页面或热重载重复计入访客数
+            try {{
+                const secureFlag = parentWin.location && parentWin.location.protocol === "https:" ? "; Secure" : "";
+                parentDoc.cookie = "ezrisk_vsession=1; max-age=900; path=/; SameSite=Lax" + secureFlag;
+            }} catch (e) {{}}
 
             const NEXT_CFG = {{
                 mode: "{mode}",
